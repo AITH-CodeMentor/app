@@ -1,0 +1,42 @@
+﻿from,to,label
+START,start_question,
+start_question,student_input,Получаем кейс с задачей от студента
+start_question,practice_profile,"От студента получаем тему, в которой он хочет тренироваться и обучаться"
+practice_profile,generate_assignment,
+student_input,load_profile,
+load_profile,analyze_solution,
+analyze_solution,enough_data,
+enough_data,need_run,Да
+enough_data,clarify_student,Нет
+clarify_student,enough_data,
+need_run,isolated_run,Да
+need_run,fix_hypothesis,Нет
+isolated_run,crashed,Упал с ошибкой
+isolated_run,execution_result,Результат запуска
+crashed,analyze_error,
+analyze_error,logic_error,Ошибка в логике
+analyze_error,container_error,Ошибка с контейнером
+logic_error,enrich_context,
+enrich_context,enough_data,
+container_error,save_audit,
+save_audit,error_exit,
+error_exit,END,
+execution_result,analyze_solution,
+fix_hypothesis,current_hint,До 3 раз
+fix_hypothesis,full_solution,Больше 3 раз
+current_hint,check_hint_leak,
+check_hint_leak,student_actions,
+student_actions,new_attempt,Новая попытка
+student_actions,requests_hint,Просит подсказку
+student_actions,finishes,Завершает
+requests_hint,fix_hypothesis,
+new_attempt,load_profile,
+full_solution,finishes,
+finishes,wants_free_dialogue,
+wants_free_dialogue,knowledge_dialogue,Да
+wants_free_dialogue,wants_extra,Нет
+knowledge_dialogue,wants_extra,
+wants_extra,extra_assignment,Да
+wants_extra,END,Нет
+extra_assignment,generate_assignment,
+generate_assignment,student_input,Ожидаем решения задачи от студента

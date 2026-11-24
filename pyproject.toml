@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "code-mentor-pdf-workflow"
+version = "0.3.0"
+description = "LangGraph backend implemented from the author's unmodified Code Mentor flowchart"
+requires-python = ">=3.11"
+dependencies = [
+    "langgraph>=1.0,<2",
+    "langgraph-checkpoint-sqlite>=2,<4",
+    "pydantic>=2.7,<3",
+]
+
+[project.optional-dependencies]
+llm = ["langchain-openai>=1,<2"]
+api = ["fastapi>=0.115", "uvicorn>=0.30"]
+mcp = ["mcp>=1.15,<3"]
+test = ["pytest>=8"]
+all = ["langchain-openai>=1,<2", "fastapi>=0.115", "uvicorn>=0.30", "pytest>=8", "mcp>=1.15,<3"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

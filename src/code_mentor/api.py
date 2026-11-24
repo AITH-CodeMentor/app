@@ -1,0 +1,63 @@
+"""Optional FastAPI entrypoint: uvicorn code_mentor.api:app --reload.
+
+Demonstration deployment: synchronous endpoints are run in FastAPI threadpool;
+for multiple workers use a dedicated persistent LangGraph server/checkpointer.
+"""
+from __future__ import annotations
+
+import os
+from contextlib import asynccontextmanager
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel, Field
+from langgraph.checkpoint.sqlite import SqliteSaver
+
+from .service import MentorService, make_dependencies
+
+
+class SessionStart(BaseModel):
+    session_id: str
+    student_id: str
+    mode: str = ""  # optional: own | practice; empty = ask student
+    topic: str = ""
+    problem: str = ""
+    code: str = ""
+    question: str = ""
+    tests: list[dict[str, str]] = Field(default_factory=list)
+
+
+class ResumeRequest(BaseModel):
+    answer: dict[str, Any]
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    llm, profiles, runner, tasks = make_dependencies()
+    with SqliteSaver.from_conn_string(os.getenv("CODE_MENTOR_CHECKPOINT_DB", "checkpoints.sqlite3")) as saver:
+        app.state.mentor = MentorService(llm, profiles, runner, saver, task_provider=tasks)
+        yield
+
+
+app = FastAPI(title="Code Mentor — exact user workflow", lifespan=lifespan)
+
+
+@app.post("/sessions")
+def start_session(body: SessionStart, request: Request):
+    try:
+        return request.app.state.mentor.start(**body.model_dump())
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/sessions/{session_id}/resume")
+def resume_session(session_id: str, body: ResumeRequest, request: Request):
+    try:
+        return request.app.state.mentor.resume(session_id, body.answer)
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/students/{student_id}/profile")
+def get_profile(student_id: str, request: Request):
+    return request.app.state.mentor.profile(student_id)
