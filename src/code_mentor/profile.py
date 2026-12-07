@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -28,8 +29,10 @@ class StudentProfileStore:
             )""")
             con.execute("CREATE INDEX IF NOT EXISTS chat_by_student ON knowledge_chat_turns(student_id, created_at)")
 
+    @contextmanager
     def _connect(self):
-        return sqlite3.connect(self.path, timeout=10)
+        with closing(sqlite3.connect(self.path, timeout=10)) as con, con:
+            yield con
 
     def record(self, *, event_id: str, student_id: str, session_id: str,
                event_type: str, concept: str = "", payload: dict[str, Any] | None = None) -> None:
