@@ -20,6 +20,7 @@ class MentorState(TypedDict, total=False):
 
     # LLM diagnosis, deterministic gate results, and execution evidence
     diagnosis: dict[str, Any]
+    analysis_diagnosis: dict[str, Any]
     enough: bool
     missing_question: str
     context_changed: bool

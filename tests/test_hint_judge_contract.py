@@ -5,6 +5,8 @@ control flow, NOT the real model's capacity to detect subtle solution leakage.
 """
 from __future__ import annotations
 
+import pytest
+
 from code_mentor.llm import DemoMentor, HintOutput, HintReviewOutput
 from code_mentor.rules import safe_fallback
 from test_offline_scenarios import start
@@ -15,7 +17,20 @@ class JudgeSpy(DemoMentor):
         self.decisions = list(decisions)
         self.judged = []
         self.generated = []
-        self.solution_calls = 0
+        self.analysis_outputs = []
+        self.solution_inputs = []
+
+    def diagnose(self, payload):
+        diagnosis = super().diagnose(payload)
+        if payload["execution"]:
+            diagnosis = diagnosis.model_copy(update={"evidence": "Получен результат запуска"})
+        self.analysis_outputs.append(diagnosis.model_dump())
+        return diagnosis
+
+    def form_hypothesis(self, payload):
+        return super().form_hypothesis(payload).model_copy(
+            update={"technical_cause": "Уточнённая гипотеза для подсказок"}
+        )
 
     def hint(self, payload):
         self.generated.append(dict(payload))
@@ -31,7 +46,7 @@ class JudgeSpy(DemoMentor):
         return HintReviewOutput(**verdict)
 
     def full_solution(self, payload):
-        self.solution_calls += 1
+        self.solution_inputs.append(payload)
         return super().full_solution(payload)
 
 
@@ -92,22 +107,53 @@ def test_judge_exception_never_reveals_unreviewed_hint(simulator):
     assert not judge.generated
 
 
-def test_judge_only_checks_hints_not_full_solution(simulator):
+@pytest.mark.parametrize(
+    ("code", "clarification", "analysis_count", "ran"),
+    [
+        ("print(0)", [], 1, False),
+        ("# NEED_INPUT\nprint(0)", [{"extra_context": "input=5, expected=5"}], 2, False),
+        ("# RUN_ME\nprint(0)", [], 2, True),
+    ],
+)
+def test_full_solution_uses_analysis_and_bypasses_judge(
+    simulator, code, clarification, analysis_count, ran
+):
     build, *_ = simulator
     judge = JudgeSpy([approved(), approved(), approved()])
     graph, _ = build(llm=judge)
-    initial = start()
+    initial = start(code=code)
     value, visited, pending = graph.simulate(initial, [
-        {"action": "request_hint"}, {"action": "request_hint"},
+        *clarification, {"action": "request_hint"}, {"action": "request_hint"},
         {"action": "request_hint"}, {"choice": "no"}, {"choice": "no"},
     ])
     assert visited.count("current_hint") == 3
     assert visited.count("check_hint_leak") == 3
     assert visited.count("full_solution") == 1
-    assert judge.solution_calls == 1
+    assert len(judge.analysis_outputs) == analysis_count
+    assert len(judge.solution_inputs) == 1
+    solution = judge.solution_inputs[0]
+    assert solution["diagnosis"] == judge.analysis_outputs[-1]
+    assert solution["diagnosis"]["hypothesis"] != value["diagnosis"]["hypothesis"]
+    assert solution["problem"] == initial["problem"]
+    assert solution["student_code"] == initial["code"]
+    assert solution["question"] == initial["question"]
+    assert solution["extra_context"] == value.get("extra_context", "")
+    assert solution["execution"] == value.get("execution", {})
+    assert bool(solution["execution"]) == ran
     assert len(judge.judged) == 3
     assert value["hints_given"] == 3
     assert pending == []
+
+
+def test_full_solution_accepts_checkpoint_without_analysis_snapshot(simulator):
+    build, *_ = simulator
+    judge = JudgeSpy([])
+    graph, _ = build(llm=judge)
+    diagnosis = {"hypothesis": "Диагноз из старой сессии"}
+
+    graph.nodes["full_solution"]({"diagnosis": diagnosis, "hints_given": 3})
+
+    assert judge.solution_inputs[0]["diagnosis"] == diagnosis
 
 
 def test_judge_contract_does_not_confuse_level_with_evidence(simulator):

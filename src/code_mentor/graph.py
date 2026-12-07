@@ -172,7 +172,8 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
                 raise ValueError("Ожидается {'code': '...', 'question': '...'}")
             fields = merge_fields(s, answer)
             return {**fields, "awaiting_generated_task": False, "case_received": True,
-                    "execution": {}, "diagnosis": {}, "extra_context": "", "hints_given": 0,
+                    "execution": {}, "diagnosis": {}, "analysis_diagnosis": {},
+                    "extra_context": "", "hints_given": 0,
                     "current_issue": "", "attempt": 1, "context_changed": False}
         if s.get("case_received"):
             return {"attempt": s.get("attempt", 1), "hints_given": s.get("hints_given", 0),
@@ -223,7 +224,7 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
                     "question": s.get("question", ""), "profile": s.get("profile", {}),
                     "execution": s.get("execution", {}), "extra_context": s.get("extra_context", "")}).model_dump()
         question = missing or ((diag.get("clarification_question") or "Уточни ожидаемое и фактическое поведение программы.") if not diag.get("data_sufficient") else "")
-        return {"diagnosis": diag, "enough": not bool(question),
+        return {"diagnosis": diag, "analysis_diagnosis": diag, "enough": not bool(question),
                 "missing_question": question, "context_changed": False}
 
     def route_enough(s: MentorState) -> Literal["need_run", "clarify_student"]:
@@ -417,10 +418,15 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
                 "events": events}
 
     def full_solution(s: MentorState) -> dict[str, Any]:
-        # As drawn, after >3 prompts the product reveals a full solution.
-        answer = llm.full_solution({"problem": s.get("problem", ""),
-            "student_code": s.get("code", ""), "diagnosis": s.get("diagnosis", {}),
-            "execution": s.get("execution", {}), "hints_given": s.get("hints_given", 0)})
+        answer = llm.full_solution({
+            "problem": s.get("problem", ""),
+            "student_code": s.get("code", ""),
+            "question": s.get("question", ""),
+            "extra_context": s.get("extra_context", ""),
+            "diagnosis": s.get("analysis_diagnosis") or s.get("diagnosis", {}),
+            "execution": s.get("execution", {}),
+            "hints_given": s.get("hints_given", 0),
+        })
         return {"full_solution_text": answer.explanation + "\n" + answer.corrected_code,
                 "final_status": "full_solution_given"}
 
@@ -468,6 +474,7 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
             raise ValueError("New attempt must contain nonempty code")
         return {**changes, "attempt": s.get("attempt", 1) + 1,
                 "pending_code": "", "execution": {}, "diagnosis": {},
+                "analysis_diagnosis": {},
                 "analysis_error_text": "", "extra_context": "", "context_changed": False,
                 "knowledge_hypothesis": {}, "hypothesis_version": ""}
 
@@ -587,7 +594,8 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
             raise ValueError("LLM вернула пустое условие задачи")
         return {"problem": statement, "code": "", "question": "", "tests": [],
                 "generated_task": statement, "awaiting_generated_task": True,
-                "diagnosis": {}, "execution": {}, "hints_given": 0, "current_issue": "",
+                "diagnosis": {}, "analysis_diagnosis": {}, "execution": {},
+                "hints_given": 0, "current_issue": "",
                 "case_received": False, "extra_choice_set": False, "chat_choice_set": False,
                 "chat_choice": False, "dialogue_history": [],
                 "knowledge_hypothesis": {}, "hypothesis_version": "",
