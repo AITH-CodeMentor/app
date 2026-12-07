@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7eae0">
+  <title>CodeMentor — алгоритмы на Python</title>
+  <link rel="stylesheet" href="./assets/style.css">
+  <script type="module" src="./assets/app.js"></script>
+</head>
+<body>
+  <header>
+    <button class="menu outline" id="menu" aria-label="Открыть список чатов" aria-controls="drawer" aria-expanded="false">☰ <span>Чаты</span></button>
+    <a class="logo" href="./"><span class="mark" aria-hidden="true">&gt;_</span>CodeMentor</a>
+    <nav aria-label="Навигация">
+      <a href="#tracks">Темы</a>
+      <a href="#how">Как это работает</a>
+      <button class="outline" id="account">Профиль</button>
+    </nav>
+  </header>
+
+  <main id="landing">
+    <section class="hero">
+      <div>
+        <div class="micro"><b aria-hidden="true">&gt;_</b> Практикум по Python</div>
+        <h1>Алгоритмы<br><em>на Python.</em></h1>
+        <p>Принеси свою задачу или выбери тему для тренировки. Проверь идею на примерах, возьми подсказку и улучши решение.</p>
+        <form id="home-form" class="composer">
+          <label class="sr-only" for="home-problem">Сообщение</label>
+          <textarea id="home-problem" maxlength="55000" rows="2" placeholder="С какой задачей помочь?"></textarea>
+          <div class="file-chip"></div>
+          <div class="toolbar">
+            <label class="file-picker">Файл<input type="file" accept=".py,.txt" aria-label="Прикрепить код из файла"></label>
+            <button type="submit">Отправить</button>
+          </div>
+          <div class="chat-status" role="status"></div>
+        </form>
+      </div>
+      <div class="window">
+        <div class="bar"><i></i><i></i><i></i><span>codementor.exe</span></div>
+        <div class="art"><img src="./assets/computer.png" alt="Пиксельный ретрокомпьютер с зелёным экраном" width="1040" height="808"></div>
+        <div class="caption"><span>~/python/practice</span><span>[ ready ]</span></div>
+      </div>
+    </section>
+    <section id="tracks" class="section">
+      <div class="micro">// Тренировка по теме</div>
+      <h2>Что будем решать?</h2>
+      <div class="cards" id="cards"></div>
+    </section>
+    <section id="how" class="section">
+      <div class="micro">// Разбор своей задачи</div>
+      <h2>Где застряло решение?</h2>
+      <p>Отправь условие в чат, прикрепи решение на Python и запиши, где возник вопрос. Все попытки останутся в одной переписке.</p>
+      <button id="open-own">Открыть чат</button>
+    </section>
+  </main>
+  <footer>CodeMentor &nbsp; / &nbsp; Алгоритмы на Python</footer>
+
+  <main id="workspace" hidden>
+    <div class="micro">Чат-практикум / Python</div>
+    <h1 id="heading" tabindex="-1"></h1>
+    <div class="thread" role="log" aria-label="Переписка" tabindex="0"></div>
+    <div class="quick"></div>
+    <div id="composer-slot"></div>
+    <p id="chat-status" class="chat-status" role="status"></p>
+    <p class="chat-note">Подсказки от CodeMentor · История в этом браузере</p>
+  </main>
+
+  <dialog id="drawer" aria-labelledby="drawer-heading">
+    <div class="dialog-head">
+      <h2 id="drawer-heading">Мои чаты</h2>
+      <button class="plain" aria-label="Закрыть список чатов">×</button>
+    </div>
+    <button id="new-chat">＋ Новый чат</button>
+    <div id="history"></div>
+  </dialog>
+
+  <dialog id="profile" aria-labelledby="profile-heading">
+    <div class="dialog-head">
+      <h2 id="profile-heading">Профиль CodeMentor</h2>
+      <button class="plain" aria-label="Закрыть профиль">×</button>
+    </div>
+    <form id="profile-form">
+      <label for="profile-name">Имя в этом браузере</label>
+      <div class="profile-input">
+        <input id="profile-name" maxlength="32" autocomplete="off" placeholder="Например, alex">
+        <button type="submit">Сохранить</button>
+      </div>
+    </form>
+    <p>Имя и чаты хранятся в этом браузере. Здесь показаны учебные наблюдения из твоих сессий.</p>
+    <div id="profile-stats" role="status"></div>
+  </dialog>
+
+  <div id="notice" role="status"></div>
+
+  <template id="chat-form-template">
+    <form class="composer workspace-composer">
+      <div class="fields"></div>
+      <div class="file-chip"></div>
+      <div class="toolbar">
+        <label class="file-picker">Файл<input type="file" accept=".py,.txt" aria-label="Прикрепить код из файла"></label>
+        <button type="submit">Отправить</button>
+      </div>
+    </form>
+  </template>
+</body>
+</html>

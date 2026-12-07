@@ -70,7 +70,8 @@ def test_additional_task_returns_to_student_input(tmp_path):
     s.start("c4", "u4", mode="own", problem="Вывести 1", code="print(0)")
     r = s.resume("c4", {"action": "finish", "want_chat": False, "want_extra": True})
     assert r["waiting_for"][0]["value"]["type"] == "solve_generated_task"
-    assert "сумму двух" in r["solve_generated_task"]
+    assert "прочитай два целых числа и выведи их сумму" in r["generated_task"]
+    assert r["waiting_for"][0]["value"]["problem"] == r["generated_task"]
     r = s.resume("c4", {"code": "a=int(input()); b=int(input());print(a+b)"})
     assert r["waiting_for"][0]["value"]["type"] == "student_action"
 

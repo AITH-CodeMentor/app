@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from langgraph.checkpoint.sqlite import SqliteSaver
 
@@ -19,7 +22,7 @@ from .service import MentorService, make_dependencies
 class SessionStart(BaseModel):
     session_id: str
     student_id: str
-    mode: str = ""  # optional: own | practice; empty = ask student
+    mode: str = ""
     topic: str = ""
     problem: str = ""
     code: str = ""
@@ -61,3 +64,12 @@ def resume_session(session_id: str, body: ResumeRequest, request: Request):
 @app.get("/students/{student_id}/profile")
 def get_profile(student_id: str, request: Request):
     return request.app.state.mentor.profile(student_id)
+
+
+web_dir = Path(__file__).with_name("web")
+app.mount("/assets", StaticFiles(directory=web_dir), name="assets")
+
+
+@app.get("/", include_in_schema=False)
+def frontend():
+    return FileResponse(web_dir / "index.html", media_type="text/html")

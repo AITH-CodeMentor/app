@@ -83,12 +83,18 @@ class MentorLLM(Protocol):
 
 class OpenAIMentor:
     """Real model calls occur only inside diagram nodes using this provider."""
-    def __init__(self, model: str = "gpt-4.1-mini", judge_model: str | None = None):
+    def __init__(
+        self,
+        model: str = "gpt-4.1-mini",
+        judge_model: str | None = None,
+        *,
+        max_tokens: int | None = None,
+    ):
         from langchain_openai import ChatOpenAI
-        self.model = ChatOpenAI(model=model, temperature=0)
-        # May use the same model with an independent system prompt, or a
-        # separately configured reviewer model for stricter evaluation.
-        self.judge_model = ChatOpenAI(model=judge_model or model, temperature=0)
+
+        options = {} if max_tokens is None else {"max_tokens": max_tokens}
+        self.model = ChatOpenAI(model=model, temperature=0, **options)
+        self.judge_model = ChatOpenAI(model=judge_model or model, temperature=0, **options)
 
     def _ask(self, schema: type[BaseModel], instruction: str, payload: dict[str, Any]):
         import json

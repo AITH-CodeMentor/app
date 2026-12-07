@@ -21,8 +21,12 @@ def make_dependencies():
     elif mode == "real":
         if not os.getenv("OPENAI_API_KEY"):
             raise RuntimeError("OPENAI_API_KEY is required; or set CODE_MENTOR_MODE=mock for route tests")
-        llm = OpenAIMentor(model=os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
-                           judge_model=os.getenv("OPENAI_JUDGE_MODEL") or None)
+        max_tokens = os.getenv("OPENAI_MAX_TOKENS")
+        llm = OpenAIMentor(
+            model=os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
+            judge_model=os.getenv("OPENAI_JUDGE_MODEL") or None,
+            max_tokens=int(max_tokens) if max_tokens else None,
+        )
     else:
         raise ValueError("CODE_MENTOR_MODE must be real or mock")
     runner = DockerSandbox() if os.getenv("CODE_MENTOR_DOCKER") == "1" else DisabledSandbox()
