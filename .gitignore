@@ -2,3 +2,6 @@
 *.env*
 *DS_Store*
 *egg-info*
+
+# Raw ProgFeed source; never commit student records or cloned dataset.
+data/raw/progfeed/
