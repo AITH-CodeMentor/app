@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7eae0">
   <title>CodeMentor — алгоритмы на Python</title>
-  <link rel="stylesheet" href="./assets/style.css?v=chat-layout">
-  <script type="module" src="./assets/app.js?v=chat-layout"></script>
+  <link rel="stylesheet" href="./assets/style.css?v=shared-chat">
+  <script type="module" src="./assets/app.js?v=shared-chat"></script>
 </head>
 <body>
   <header>
@@ -116,7 +116,7 @@
     </button>
   </template>
 
-  <template id="own-chat-form-template">
+  <template id="chat-form-template">
     <form class="composer conversation-composer">
       <textarea class="chat-message" rows="1" maxlength="55000" aria-label="Сообщение"></textarea>
       <div class="file-chip"></div>
@@ -136,15 +136,5 @@
     </form>
   </template>
 
-  <template id="chat-form-template">
-    <form class="composer workspace-composer">
-      <div class="fields"></div>
-      <div class="file-chip"></div>
-      <div class="toolbar">
-        <label class="file-picker">Файл<input type="file" accept=".py,.txt" aria-label="Прикрепить код из файла"></label>
-        <button type="submit">Отправить</button>
-      </div>
-    </form>
-  </template>
 </body>
 </html>

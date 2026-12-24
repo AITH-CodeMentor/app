@@ -5,28 +5,14 @@ export const topics = [
 ];
 
 export const fields = {
-  problem: { label: "Условие задачи", limit: 15000, rows: 2 },
-  code: { label: "Код Python", limit: 20000, rows: 4 },
-  question: { label: "Вопрос к решению", limit: 20000, rows: 2 },
-  extra_context: { label: "Уточнение", limit: 10000, rows: 2 },
-  text: { label: "Сообщение", limit: 10000, rows: 2 },
+  problem: { label: "Условие задачи", limit: 15000 },
+  code: { label: "Код Python", limit: 20000 },
+  question: { label: "Вопрос к решению", limit: 20000 },
+  extra_context: { label: "Уточнение", limit: 10000 },
+  text: { label: "Сообщение", limit: 10000 },
 };
 
 const choice = (label, value) => ({ label, answer: { choice: value } });
-
-function ownComposer(prompt) {
-  if (prompt?.type === "student_case") return "Опиши задачу, задай вопрос или вставь код…";
-  if (["new_attempt", "solve_generated_task"].includes(prompt?.type)) {
-    return "Вставь код Python или прикрепи файл…";
-  }
-  if (prompt?.type === "student_action") {
-    return prompt.hint_level >= 3
-      ? "Пришли новую попытку, попроси показать разбор или заверши чат…"
-      : "Пришли новую попытку, попроси подсказку или заверши разбор…";
-  }
-  if (prompt?.type === "clarification") return "Ответь на вопрос CodeMentor…";
-  return "";
-}
 
 function splitChatMessage(message) {
   const fenced = /^[ \t]*```(?:python|py)?[ \t]*\n([\s\S]*?)^[ \t]*```[ \t]*$/gim;
@@ -95,7 +81,10 @@ function reviewAnswer(prompt, code, prose) {
   return { answer: code ? { action, code } : { action } };
 }
 
-export function ownAnswer(prompt, message, attachment = "") {
+export function chatAnswer(prompt, message, attachment = "") {
+  if (prompt?.type === "knowledge_dialogue") {
+    return { answer: { action: "message", text: message.trim() } };
+  }
   const { before, code, after } = attachment
     ? { before: message.trim(), code: attachment, after: "" }
     : splitChatMessage(message.replace(/\r\n?/g, "\n"));
@@ -129,34 +118,29 @@ export function ownAnswer(prompt, message, attachment = "") {
   return { answer };
 }
 
-export function controls(result, practice) {
+export function controls(result) {
   if (!result || result.status === "ended") return {};
 
   const prompt = result.waiting_for[0]?.value;
   switch (prompt?.type) {
     case "student_case":
-      return { composer: ownComposer(prompt) };
+      return { composer: "Опиши задачу, задай вопрос или вставь код…" };
     case "clarification":
-      if (practice) return { inputs: ["extra_context", "problem", "code", "question"] };
-      return { composer: ownComposer(prompt) };
+      return { composer: "Ответь на вопрос CodeMentor…" };
     case "solve_generated_task":
     case "new_attempt":
-      if (!practice) return { composer: ownComposer(prompt) };
-      return { inputs: ["code", "question"], required: ["code"] };
+      return { composer: "Вставь код Python или прикрепи файл. Можно добавить вопрос…" };
     case "student_action":
-      if (!practice) return { composer: ownComposer(prompt) };
       return {
-        actions: [
-          { label: "Новая попытка", answer: { action: "new_attempt" } },
-          { label: result.hints_given >= 3 ? "Показать разбор" : "Нужна подсказка", answer: { action: "request_hint" } },
-          { label: "Завершить разбор", answer: { action: "finish" } },
-        ].filter(({ answer }) => prompt.actions.includes(answer.action)),
+        composer: prompt.hint_level >= 3
+          ? "Пришли новую попытку, попроси показать разбор или заверши чат…"
+          : "Пришли новую попытку, попроси подсказку или заверши разбор…",
       };
     case "free_dialogue_choice":
       return { actions: [choice("Обсудить", "yes"), choice("Не сейчас", "no")] };
     case "knowledge_dialogue":
       return {
-        inputs: ["text"], required: ["text"], answer: { action: "message" },
+        composer: "Напиши вопрос о своих знаниях или ошибках…",
         actions: [{ label: "Закончить обсуждение", answer: { action: "done" } }],
       };
     case "extra_task_choice":

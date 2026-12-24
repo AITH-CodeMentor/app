@@ -1,4 +1,4 @@
-import { controls, fields, mentorMessages, ownAnswer, studentMessage, topics } from "./workflow.js?v=chat-layout";
+import { chatAnswer, controls, fields, mentorMessages, studentMessage, topics } from "./workflow.js?v=shared-chat";
 
 const $ = (selector) => document.querySelector(selector);
 const element = (tag, text, className) => {
@@ -28,6 +28,8 @@ const workspace = $("#workspace");
 const heading = $("#heading");
 const thread = $(".thread");
 const quick = $(".quick");
+const composerSlot = $("#composer-slot");
+const chatForm = $("#chat-form-template").content.firstElementChild;
 const drawer = $("#drawer");
 const profileDialog = $("#profile");
 const menu = $("#menu");
@@ -320,32 +322,32 @@ function renderThread(messages) {
 }
 
 function renderChat(chat) {
-  const own = !chat.topic;
   const outgoing = busy.get(chat.id);
-  const composerSlot = $("#composer-slot");
   const prompt = chat.result?.waiting_for[0]?.value;
-  const welcome = own && !busy.has(chat.id) && !chat.pending &&
+  const welcome = !busy.has(chat.id) && !chat.pending &&
     prompt?.type === "student_case" && !chat.messages.some((message) => message.mine);
-  workspace.classList.toggle("own-chat", own);
   workspace.classList.toggle("chat-welcome", welcome);
   $("#chat-welcome").hidden = !welcome;
   thread.hidden = welcome;
   heading.textContent = chat.title;
-  renderThread(own && outgoing ? [...chat.messages, outgoing] : chat.messages);
+  renderThread(outgoing ? [...chat.messages, outgoing] : chat.messages);
   quick.replaceChildren();
   composerSlot.replaceChildren();
   requestAnimationFrame(() => {
-    if (active === chat.id) thread.scrollTop = thread.scrollHeight;
+    if (active !== chat.id) return;
+    const taskIndex = !outgoing && prompt?.type === "solve_generated_task"
+      ? chat.messages.findLastIndex((message) => !message.mine && message.text === prompt.problem)
+      : -1;
+    const task = thread.children[taskIndex];
+    thread.scrollTop = task ? task.offsetTop - thread.firstElementChild.offsetTop : thread.scrollHeight;
   });
   const notice = notices.get(chat.id);
   if (busy.has(chat.id)) {
-    setStatus(chatStatus, "CodeMentor готовит ответ…");
-    if (own) {
-      const form = $("#own-chat-form-template").content.firstElementChild.cloneNode(true);
-      form.querySelector("textarea").placeholder = "Сообщение…";
-      for (const control of form.elements) control.disabled = true;
-      composerSlot.append(form);
-    }
+    setStatus(chatStatus, chat.topic && !chat.result ? "CodeMentor подбирает задачу…" : "CodeMentor готовит ответ…");
+    const form = chatForm.cloneNode(true);
+    form.querySelector("textarea").placeholder = "Сообщение…";
+    for (const control of form.elements) control.disabled = true;
+    composerSlot.append(form);
     return;
   }
   if (chat.pending && chat.result) {
@@ -363,7 +365,7 @@ function renderChat(chat) {
     if (chat.topic) quick.append(button("Ещё задача по теме", () => makeChat(chat.topic, {})));
     return;
   }
-  const step = controls(chat.result, Boolean(chat.topic));
+  const step = controls(chat.result);
   if (step.unsupported) {
     setStatus(chatStatus, "Этот шаг сессии пока недоступен в чате.", true);
     return;
@@ -371,10 +373,10 @@ function renderChat(chat) {
   for (const { label, answer } of step.actions ?? []) {
     quick.append(button(label, () => void send(chat, answer, label)));
   }
-  if (step.composer || step.inputs) renderComposer(chat, step);
+  if (step.composer) renderComposer(chat, prompt, step.composer);
 }
 
-function renderComposer(chat, step) {
+function renderComposer(chat, prompt, placeholder) {
   const key = draftPrefix + chat.id;
   const draft = drafts.get(chat.id) ?? read(key) ?? {};
   const saveDraft = () => {
@@ -382,63 +384,16 @@ function renderComposer(chat, step) {
     drafts.set(chat.id, draft);
     write(key, draft);
   };
-  const prompt = chat.result.waiting_for[0].value;
-  if (step.composer) {
-    renderOwnComposer(chat, prompt, step.composer, draft, saveDraft);
-    return;
-  }
-  const form = $("#chat-form-template").content.firstElementChild.cloneNode(true);
-  const formFields = form.querySelector(".fields");
-  for (const name of step.inputs) {
-    const field = fields[name];
-    const label = element("label", field.label);
-    const input = document.createElement("textarea");
-    input.name = name;
-    input.rows = field.rows;
-    input.maxLength = field.limit;
-    input.required = step.required?.includes(name) ?? false;
-    input.value = draft[name] || "";
-    if (name === "code") {
-      input.className = "code";
-      input.spellcheck = false;
-    }
-    label.append(input);
-    formFields.append(label);
-  }
-  const code = form.elements.namedItem("code");
-  form.querySelector(".file-picker").hidden = !code;
-  const displayFile = attachFile(form, draft, chatStatus, saveDraft, code);
-  form.addEventListener("input", (event) => {
-    if (event.target.tagName !== "TEXTAREA") return;
-    if (event.target === code && draft.filename) {
-      delete draft.filename;
-      displayFile();
-    }
-    draft[event.target.name] = event.target.value;
-    saveDraft();
-  });
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const answer = { ...step.answer };
-    for (const name of step.inputs) {
-      const value = form.elements.namedItem(name).value;
-      if (value.trim()) answer[name] = name === "code" ? value : value.trim();
-    }
-    if (step.required?.some((name) => !answer[name]) || !step.inputs.some((name) => answer[name])) {
-      setStatus(chatStatus, "Заполни поля перед отправкой.", true);
-      return;
-    }
-    void send(chat, answer, "", draft.filename);
-  });
-  $("#composer-slot").append(form);
-}
-
-function renderOwnComposer(chat, prompt, placeholder, draft, saveDraft) {
-  const form = $("#own-chat-form-template").content.firstElementChild.cloneNode(true);
+  const form = chatForm.cloneNode(true);
   const input = form.querySelector("textarea");
+  const discussion = prompt.type === "knowledge_dialogue";
+  if (discussion) {
+    input.maxLength = fields.text.limit;
+    form.querySelector(".file-picker").hidden = true;
+  }
   input.placeholder = placeholder;
   input.value = draft.message ?? [
-    draft.problem, draft.extra_context, draft.question,
+    draft.text, draft.problem, draft.extra_context, draft.question,
     draft.code && !draft.filename ? `\`\`\`python\n${draft.code}\n\`\`\`` : "",
   ].filter(Boolean).join("\n\n");
   function resizeInput() {
@@ -447,7 +402,7 @@ function renderOwnComposer(chat, prompt, placeholder, draft, saveDraft) {
     input.style.height = `${input.scrollHeight}px`;
     if (pinned) thread.scrollTop = thread.scrollHeight;
   }
-  attachFile(form, draft, chatStatus, saveDraft, null, () => Boolean(input.value.trim() || draft.filename));
+  attachFile(form, draft, chatStatus, saveDraft, () => Boolean(input.value.trim() || draft.filename));
   input.addEventListener("input", () => {
     draft.message = input.value;
     saveDraft();
@@ -456,14 +411,14 @@ function renderOwnComposer(chat, prompt, placeholder, draft, saveDraft) {
   submitOnEnter(form, input);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const { answer, error } = ownAnswer(prompt, input.value, draft.filename ? draft.code : "");
+    const { answer, error } = chatAnswer(prompt, input.value, draft.filename ? draft.code : "");
     if (error) {
       setStatus(chatStatus, error, true);
       return;
     }
     void send(chat, answer, "", draft.filename, input.value);
   });
-  $("#composer-slot").append(form);
+  composerSlot.append(form);
   resizeInput();
 }
 
@@ -476,7 +431,7 @@ function submitOnEnter(form, input) {
   });
 }
 
-function attachFile(form, draft, status, changed, code, canSubmit = () => true) {
+function attachFile(form, draft, status, changed, canSubmit = () => true) {
   const file = form.querySelector("input[type=file]");
   const chip = form.querySelector(".file-chip");
   const submit = form.querySelector("button[type=submit]");
@@ -489,7 +444,6 @@ function attachFile(form, draft, status, changed, code, canSubmit = () => true) 
     chip.append(element("span", draft.filename), button("Убрать", () => {
       delete draft.filename;
       delete draft.code;
-      if (code) code.value = "";
       changed();
       display();
     }));
@@ -513,7 +467,6 @@ function attachFile(form, draft, status, changed, code, canSubmit = () => true) 
       if (!form.isConnected) return;
       draft.filename = selected.name;
       draft.code = content;
-      if (code) code.value = content;
       changed();
       display();
       setStatus(status, "");
@@ -622,7 +575,7 @@ submitOnEnter(homeForm, $("#home-problem"));
 homeForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const messageText = $("#home-problem").value;
-  const { answer, error } = ownAnswer(null, messageText, homeDraft.code);
+  const { answer, error } = chatAnswer(null, messageText, homeDraft.code);
   if (error) {
     setStatus(homeStatus, error, true);
     return;
