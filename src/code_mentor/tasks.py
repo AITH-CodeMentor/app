@@ -1,15 +1,14 @@
-"""Adapter for the existing 'Создание условия задачи для студента (MCP LeetCode)' box.
-
-There is no universal LeetCode MCP API: the server URL, tool name and argument
-shape must be supplied by the owner of a concrete MCP server. This module
-never claims that an unconfigured server has returned a real task.
-"""
+"""Task providers for the existing MCP LeetCode assignment node."""
 from __future__ import annotations
 
 import asyncio
 import json
+import math
+import os
 from dataclasses import dataclass
 from typing import Any, Protocol
+
+from . import leetcode
 
 
 @dataclass(frozen=True)
@@ -40,54 +39,123 @@ class DemoTaskProvider:
         )
 
 
-class MCPLeetCodeTaskProvider:
-    """Streamable HTTP MCP client. `tool_name` must match YOUR server's tools/list.
+class MCPToolError(RuntimeError):
+    pass
 
-    Executing this adapter requires the optional package `mcp`. It assumes that
-    the configured tool returns a task object containing `problem`, `description`,
-    `content` or `question`. Configure the argument field for your server.
-    """
-    def __init__(self, url: str, tool_name: str, topic_arg: str = "topic"):
+
+async def _call_tool(session, name: str, arguments: dict) -> dict:
+    for attempt in range(2):
+        result = await session.call_tool(name, arguments)
+        failed = getattr(result, "is_error", False) or getattr(result, "isError", False)
+        if not failed:
+            break
+        message = " ".join(getattr(item, "text", "") for item in result.content)
+        if attempt or not any(error in message for error in (
+            "ECONNRESET", "ETIMEDOUT", "before secure TLS connection was established",
+        )):
+            raise MCPToolError(f"MCP returned a tool error: {name}")
+    data = getattr(result, "structured_content", None) or getattr(result, "structuredContent", None)
+    if data is None:
+        raw = "\n".join(getattr(item, "text", "") for item in result.content).strip()
+        if not raw:
+            raise MCPToolError("MCP tool returned an empty task")
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            data = {"problem": raw}
+    if isinstance(data, list) and data:
+        data = data[0]
+    if not isinstance(data, dict):
+        raise ValueError("MCP tool must return a task object")
+    return data
+
+
+class MCPLeetCodeTaskProvider:
+    """Streamable HTTP provider for LeetCode search/detail or a single custom tool."""
+
+    def __init__(self, url: str, tool_name: str, topic_arg: str = "topic", *,
+                 detail_tool: str = "", difficulty: str = "EASY", limit: int = 10,
+                 timeout: float = 15):
         if not url or not tool_name:
             raise ValueError("MCP URL and tool name must be nonempty")
         self.url, self.tool_name, self.topic_arg = url, tool_name, topic_arg
+        self.detail_tool = detail_tool or ("get_problem" if tool_name == "search_problems" else "")
+        self.difficulty = difficulty.upper()
+        if self.difficulty not in {"EASY", "MEDIUM", "HARD"}:
+            raise ValueError("CODE_MENTOR_MCP_DIFFICULTY must be EASY, MEDIUM or HARD")
+        if not 1 <= limit <= 50 or not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("MCP limit must be 1–50 and timeout must be positive")
+        self.limit = limit
+        self.timeout = timeout
+
+    @classmethod
+    def from_env(cls):
+        return cls(
+            os.environ["CODE_MENTOR_MCP_URL"],
+            os.environ["CODE_MENTOR_MCP_TOOL"],
+            os.getenv("CODE_MENTOR_MCP_ARG_NAME", "topic"),
+            detail_tool=os.getenv("CODE_MENTOR_MCP_DETAIL_TOOL", ""),
+            difficulty=os.getenv("CODE_MENTOR_MCP_DIFFICULTY", "EASY"),
+            limit=int(os.getenv("CODE_MENTOR_MCP_LIMIT", "10")),
+            timeout=float(os.getenv("CODE_MENTOR_MCP_TIMEOUT", "15")),
+        )
+
+    async def _search(self, session, concept: str) -> SelectedTask:
+        filters = {**leetcode.search_filter(concept), "difficulty": self.difficulty, "limit": self.limit}
+        data = await _call_tool(session, self.tool_name, filters)
+        slugs = leetcode.candidates(data, filters, self.limit)
+        last_error = None
+        for slug in slugs[:5]:
+            try:
+                details = await _call_tool(session, self.detail_tool, {"titleSlug": slug})
+            except MCPToolError as exc:
+                last_error = exc
+                continue
+            problem = leetcode.statement(details, slug)
+            if problem:
+                return SelectedTask(problem=problem, source="mcp_leetcode", task_id=slug)
+        if last_error:
+            raise last_error
+        raise ValueError("LeetCode: нет доступной задачи по этой теме и сложности.")
 
     async def _select(self, concept: str) -> SelectedTask:
         from mcp import ClientSession
-        from mcp.client.streamable_http import streamablehttp_client
+        try:
+            from mcp.client.streamable_http import streamable_http_client
+        except ImportError:
+            from mcp.client.streamable_http import streamablehttp_client as streamable_http_client
 
-        async with streamablehttp_client(self.url) as (read, write, _):
+        async with streamable_http_client(self.url) as (read, write, *_):
             async with ClientSession(read, write) as session:
                 await session.initialize()
-                result = await session.call_tool(self.tool_name, {self.topic_arg: concept})
-                if getattr(result, "isError", False):
-                    raise RuntimeError(f"MCP returned a tool error: {result}")
-                data = getattr(result, "structuredContent", None)
-                if not isinstance(data, dict):
-                    texts = [getattr(item, "text", "") for item in result.content]
-                    raw = "\n".join(x for x in texts if x).strip()
-                    if not raw:
-                        raise RuntimeError("MCP tool returned an empty task")
-                    try:
-                        data = json.loads(raw)
-                    except json.JSONDecodeError:
-                        data = {"problem": raw}
-                if isinstance(data, list) and data:
-                    data = data[0]
-                if not isinstance(data, dict):
-                    raise ValueError("MCP tool must return a task object")
-                problem = next((str(data[key]).strip() for key in
-                    ("problem", "description", "question", "content") if data.get(key)), "")
+                if self.detail_tool:
+                    return await self._search(session, concept)
+                data = await _call_tool(session, self.tool_name, {self.topic_arg: concept})
+                problem = next((data[key].strip() for key in
+                    ("problem", "description", "question", "content")
+                    if isinstance(data.get(key), str) and data[key].strip()), "")
                 if not problem:
                     raise ValueError("MCP task response is missing problem/description")
                 return SelectedTask(problem=problem, source="mcp_leetcode",
                                     task_id=str(data.get("id", data.get("slug", ""))))
 
     def select_task(self, concept: str, profile: dict[str, Any]) -> SelectedTask:
-        # The provided MentorService exposes sync methods; FastAPI calls them in a
-        # worker thread. For a fully async backend replace this with await _select.
         try:
             asyncio.get_running_loop()
         except RuntimeError:
-            return asyncio.run(self._select(concept))
-        raise RuntimeError("MCP sync adapter cannot run inside an active event loop")
+            pass
+        else:
+            raise RuntimeError("MCP sync adapter cannot run inside an active event loop")
+        try:
+            return asyncio.run(asyncio.wait_for(self._select(concept), self.timeout))
+        except TimeoutError as exc:
+            raise RuntimeError("MCP LeetCode: истекло время ожидания ответа.") from exc
+        except (MCPToolError, ValueError):
+            raise
+        except Exception as exc:
+            cause = exc
+            while isinstance(cause, ExceptionGroup) and len(cause.exceptions) == 1:
+                cause = cause.exceptions[0]
+            if isinstance(cause, (MCPToolError, ValueError)):
+                raise cause from exc
+            raise RuntimeError("Не удалось получить задачу. Проверьте подключение к MCP LeetCode.") from exc

@@ -13,7 +13,7 @@ from code_mentor.sandbox import DockerSandbox, DisabledSandbox
 from code_mentor.tasks import MCPLeetCodeTaskProvider
 
 
-def _fake_mcp(monkeypatch, *, structured=None, text=None, is_error=False):
+def _fake_mcp(monkeypatch, *, structured=None, text=None, is_error=False, responses=None):
     calls = []
     root = types.ModuleType("mcp")
     root.__path__ = []
@@ -37,6 +37,8 @@ def _fake_mcp(monkeypatch, *, structured=None, text=None, is_error=False):
             calls.append(("initialize",))
         async def call_tool(self, name, arguments):
             calls.append(("call_tool", name, arguments))
+            if responses is not None:
+                return responses.pop(0)
             return SimpleNamespace(isError=is_error, structuredContent=structured,
                 content=[SimpleNamespace(text=text)] if text is not None else [])
 
@@ -46,6 +48,76 @@ def _fake_mcp(monkeypatch, *, structured=None, text=None, is_error=False):
                          "mcp.client.streamable_http": http}.items():
         monkeypatch.setitem(sys.modules, name, module)
     return calls
+
+
+def _response(data):
+    return SimpleNamespace(is_error=False, structured_content=None,
+                           content=[SimpleNamespace(text=json.dumps(data))])
+
+
+def test_search_fetches_only_matching_public_tasks_and_keeps_math(monkeypatch):
+    search = {"problems": {"questions": [
+        {"titleSlug": "locked", "difficulty": "Easy", "topicTags": ["array"], "isPaidOnly": True},
+        {"titleSlug": "hard", "difficulty": "Hard", "topicTags": ["array"]},
+        {"titleSlug": "wrong-topic", "difficulty": "Easy", "topicTags": ["tree"]},
+        {"titleSlug": "two-sum", "difficulty": "Easy", "topicTags": ["array", "hash-table"]},
+    ]}}
+    task = {"problem": {
+        "titleSlug": "two-sum", "title": "Two Sum",
+        "content": "<p>Find <code>nums</code>.</p><pre>Input: 2 3\nOutput: 5</pre>"
+                   "<p>n &lt;= 10<sup>5</sup></p>",
+        "hints": ["secret hint"], "codeSnippets": [{"code": "secret code"}],
+    }}
+    calls = _fake_mcp(monkeypatch, responses=[_response(search), _response(task)])
+    provider = MCPLeetCodeTaskProvider("http://localhost/mcp", "search_problems")
+    result = provider.select_task("списки", {"student_id": "private"})
+    assert calls[2:] == [
+        ("call_tool", "search_problems", {"tags": ["array"], "difficulty": "EASY", "limit": 10}),
+        ("call_tool", "get_problem", {"titleSlug": "two-sum"}),
+    ]
+    assert result.task_id == "two-sum"
+    assert "Input: 2 3\nOutput: 5" in result.problem
+    assert "n <= 10^(5)" in result.problem
+    assert "secret" not in result.problem and "<code>" not in result.problem
+
+
+def test_search_skips_empty_premium_content_and_retries_network_reset(monkeypatch):
+    monkeypatch.setattr("code_mentor.leetcode.random.shuffle", lambda items: None)
+    search = {"problems": {"questions": [
+        {"titleSlug": slug, "difficulty": "Easy", "topicTags": ["stack"]}
+        for slug in ("locked", "valid-parentheses")
+    ]}}
+    calls = _fake_mcp(monkeypatch, responses=[
+        SimpleNamespace(is_error=True, content=[SimpleNamespace(text="ECONNRESET")]),
+        _response(search),
+        _response({"problem": {"titleSlug": "locked", "content": None}}),
+        _response({"problem": {"titleSlug": "valid-parentheses", "content": "<p>Check brackets</p>"}}),
+    ])
+    result = MCPLeetCodeTaskProvider("http://localhost/mcp", "search_problems").select_task("Стек", {})
+    assert result.task_id == "valid-parentheses"
+    assert calls[2] == calls[3]
+    assert len(calls) == 6
+
+
+@pytest.mark.parametrize(("concept", "tag"), [
+    ("Поиск", "binary-search"), ("Хеш-таблицы", "hash-table"),
+    ("Стек", "stack"), ("loops.range_bounds", "simulation"), ("python_syntax", "simulation"),
+])
+def test_missing_results_fail_without_demo_or_other_topics(monkeypatch, concept, tag):
+    calls = _fake_mcp(monkeypatch, responses=[_response({"problems": {"questions": []}})])
+    with pytest.raises(ValueError, match="нет доступной задачи"):
+        MCPLeetCodeTaskProvider("http://localhost/mcp", "search_problems").select_task(concept, {})
+    assert calls[-1][2]["tags"] == [tag]
+
+
+def test_mcp_timeout_bounds_the_whole_operation(monkeypatch):
+    async def stalled(concept):
+        await asyncio.Event().wait()
+
+    provider = MCPLeetCodeTaskProvider("http://localhost/mcp", "search_problems", timeout=0.02)
+    monkeypatch.setattr(provider, "_select", stalled)
+    with pytest.raises(RuntimeError, match="время ожидания"):
+        provider.select_task("списки", {})
 
 
 def test_mcp_adapter_reads_structured_task(monkeypatch):

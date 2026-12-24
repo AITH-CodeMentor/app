@@ -35,9 +35,7 @@ def make_dependencies():
     if mode == "mock":
         task_provider = DemoTaskProvider()
     elif os.getenv("CODE_MENTOR_MCP_URL") and os.getenv("CODE_MENTOR_MCP_TOOL"):
-        task_provider = MCPLeetCodeTaskProvider(
-            os.environ["CODE_MENTOR_MCP_URL"], os.environ["CODE_MENTOR_MCP_TOOL"],
-            os.getenv("CODE_MENTOR_MCP_ARG_NAME", "topic"))
+        task_provider = MCPLeetCodeTaskProvider.from_env()
     else:
         task_provider = UnconfiguredLeetCodeTaskProvider()
     return llm, profiles, runner, task_provider

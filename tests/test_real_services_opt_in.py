@@ -55,11 +55,13 @@ def test_real_mcp_fetches_task():
     if not url or not tool:
         pytest.skip("CODE_MENTOR_MCP_URL and CODE_MENTOR_MCP_TOOL are required")
     from code_mentor.tasks import MCPLeetCodeTaskProvider
-    provider = MCPLeetCodeTaskProvider(url, tool,
-        os.getenv("CODE_MENTOR_MCP_ARG_NAME", "topic"))
+    provider = MCPLeetCodeTaskProvider.from_env()
     task = provider.select_task(concept="циклы", profile={})
     assert task.problem.strip(), "MCP returned empty task"
     assert task.source == "mcp_leetcode"
+    if provider.detail_tool:
+        assert task.task_id
+        assert "<p>" not in task.problem
 
 
 def test_real_langgraph_start_and_interrupt(tmp_path):
