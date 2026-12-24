@@ -10,8 +10,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from langgraph.checkpoint.sqlite import SqliteSaver
@@ -61,6 +61,13 @@ def resume_session(session_id: str, body: ResumeRequest, request: Request):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.delete("/sessions/{session_id}", status_code=204)
+def delete_session(session_id: str, request: Request, student_id: str = Query(min_length=1)):
+    if not request.app.state.mentor.delete_session(session_id, student_id):
+        raise HTTPException(status_code=404, detail="Чат не найден.")
+    return Response(status_code=204)
+
+
 @app.get("/students/{student_id}/profile")
 def get_profile(student_id: str, request: Request):
     return request.app.state.mentor.profile(student_id)
@@ -68,6 +75,14 @@ def get_profile(student_id: str, request: Request):
 
 web_dir = Path(__file__).with_name("web")
 app.mount("/assets", StaticFiles(directory=web_dir), name="assets")
+
+
+@app.middleware("http")
+async def revalidate_frontend(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path in {"/", "/assets/app.js", "/assets/workflow.js", "/assets/style.css"}:
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 @app.get("/", include_in_schema=False)

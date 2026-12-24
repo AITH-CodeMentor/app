@@ -19,6 +19,11 @@ function ownComposer(prompt) {
   if (["new_attempt", "solve_generated_task"].includes(prompt?.type)) {
     return "Вставь код Python или прикрепи файл…";
   }
+  if (prompt?.type === "student_action") {
+    return prompt.hint_level >= 3
+      ? "Пришли новую попытку, попроси показать разбор или заверши чат…"
+      : "Пришли новую попытку, попроси подсказку или заверши разбор…";
+  }
   if (prompt?.type === "clarification") return "Ответь на вопрос CodeMentor…";
   return "";
 }
@@ -62,11 +67,40 @@ function splitChatMessage(message) {
   };
 }
 
+function reviewAnswer(prompt, code, prose) {
+  const text = prose.toLowerCase().replaceAll("ё", "е")
+    .replace(/[,.!?…]/g, " ").replace(/(?<!\p{L})пожалуйста(?!\p{L})/gu, " ")
+    .replace(/\s+/g, " ").trim();
+  const solution = /^(?:(?:покажи(?:те)?|дай(?:те)?|можно)\s+)?(?:полн(?:ый|ое)\s+)?(?:разбор|решение)$/.test(text) ||
+    /^(?:show (?:me )?(?:the )?)?(?:full )?solution$/.test(text);
+  const hint = /^(?:(?:дай(?:те)?|можно|хочу|нужна|покажи(?:те)?)\s+)?(?:(?:еще|одн[ау]|следующ(?:ая|ую)|нов(?:ая|ую))\s+){0,3}подсказк[ауи]$/.test(text) ||
+    /^подскажи(?:те)?(?:\s.+)?$|^(?:give me (?:a |another )?|another |next )?hint(?: please)?$/.test(text);
+  const finish = /^(?:(?:давай(?:те)?|(?:я\s+)?хочу|можно)\s+)?(?:заверш(?:ить|им|ай|аем)|законч(?:ить|им|и)|стоп)(?:\s+(?:разбор|сессию|чат|на этом))?$/.test(text) ||
+    /^(?:спасибо\s+)?(?:на этом\s+)?все(?:\s+спасибо)?$|^(?:finish|stop)(?: (?:the )?(?:review|session))?$/.test(text);
+  const attempt = /^(?:новая попытка|попробую еще раз|(?:хочу|давай(?:те)?)\s+попроб(?:овать|уем) еще раз|new attempt|try again)$/.test(text);
+  let action;
+  if (code || attempt) action = "new_attempt";
+  else if (finish) action = "finish";
+  else if (solution || hint) action = "request_hint";
+
+  if (!prompt.actions.includes(action)) {
+    return { error: "Пришли новую версию кода, напиши «Дай подсказку» или «Завершить разбор»." };
+  }
+  if (action === "request_hint" && hint && prompt.hint_level >= 3) {
+    return { error: "Все три подсказки уже показаны. Напиши «Покажи разбор», чтобы увидеть полное решение." };
+  }
+  if (code.length > fields.code.limit) {
+    return { error: `${fields.code.label}: не больше ${fields.code.limit} символов.` };
+  }
+  return { answer: code ? { action, code } : { action } };
+}
+
 export function ownAnswer(prompt, message, attachment = "") {
   const { before, code, after } = attachment
     ? { before: message.trim(), code: attachment, after: "" }
     : splitChatMessage(message.replace(/\r\n?/g, "\n"));
   const prose = [before, after].filter(Boolean).join("\n\n");
+  if (prompt?.type === "student_action") return reviewAnswer(prompt, code, prose);
   const instruction = prompt?.message || "";
   const codeStep = ["new_attempt", "solve_generated_task"].includes(prompt?.type) ||
     instruction.startsWith("Пришли свою попытку решения") || instruction.startsWith("Код слишком длинный");
@@ -110,6 +144,7 @@ export function controls(result, practice) {
       if (!practice) return { composer: ownComposer(prompt) };
       return { inputs: ["code", "question"], required: ["code"] };
     case "student_action":
+      if (!practice) return { composer: ownComposer(prompt) };
       return {
         actions: [
           { label: "Новая попытка", answer: { action: "new_attempt" } },

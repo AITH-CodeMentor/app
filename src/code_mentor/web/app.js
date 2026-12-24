@@ -1,4 +1,4 @@
-import { controls, fields, mentorMessages, ownAnswer, studentMessage, topics } from "./workflow.js";
+import { controls, fields, mentorMessages, ownAnswer, studentMessage, topics } from "./workflow.js?v=chat-layout";
 
 const $ = (selector) => document.querySelector(selector);
 const element = (tag, text, className) => {
@@ -17,6 +17,7 @@ const button = (text, action, className) => {
 const storagePrefix = "codementor.frontend.";
 const chatPrefix = `${storagePrefix}chat.`;
 const draftPrefix = `${storagePrefix}draft.`;
+const historyPrefix = `${storagePrefix}history.`;
 const profileKey = `${storagePrefix}profile`;
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
   byte.toString(16).padStart(2, "0")).join("");
@@ -34,9 +35,14 @@ const account = $("#account");
 const homeForm = $("#home-form");
 const homeStatus = homeForm.querySelector(".chat-status");
 const chatStatus = $("#chat-status");
+const historyStatus = $("#history-status");
+const historyActions = $("#history-actions");
 const chats = new Map();
+const persistedChats = new Set();
+const historyFallback = new Map();
 const drafts = new Map();
-const busy = new Set();
+const busy = new Map();
+const deleting = new Set();
 const notices = new Map();
 let active;
 
@@ -51,8 +57,10 @@ function read(key) {
 function write(key, value) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
     $("#notice").textContent = "Не удалось сохранить данные в браузере. Они доступны до закрытия страницы.";
+    return false;
   }
 }
 
@@ -64,24 +72,45 @@ try {
   for (const key of Object.keys(localStorage)) {
     if (!key.startsWith(chatPrefix)) continue;
     const chat = read(key);
-    if (chat?.id) chats.set(chat.id, chat);
+    if (chat?.id) {
+      chats.set(chat.id, chat);
+      persistedChats.add(chat.id);
+    }
   }
 } catch {
   $("#notice").textContent = "Хранилище браузера недоступно.";
 }
 
 window.addEventListener("storage", (event) => {
-  if (!event.key?.startsWith(chatPrefix) || !event.newValue) return;
-  const chat = read(event.key);
-  if (!chat) return;
-  chats.set(chat.id, chat);
-  if (active === chat.id && !busy.has(chat.id)) renderChat(chat);
+  if (event.key?.startsWith(historyPrefix)) {
+    historyFallback.delete(event.key.slice(historyPrefix.length));
+    if (drawer.open) renderHistory();
+    return;
+  }
+  if (!event.key?.startsWith(chatPrefix)) return;
+  if (event.newValue) {
+    const chat = read(event.key);
+    if (!chat?.id) return;
+    chats.set(chat.id, chat);
+    persistedChats.add(chat.id);
+    if (active === chat.id && !busy.has(chat.id)) renderChat(chat);
+  } else {
+    forgetChat(event.key.slice(chatPrefix.length));
+  }
   if (drawer.open) renderHistory();
 });
 
 function save(chat) {
   chats.set(chat.id, chat);
-  write(chatPrefix + chat.id, chat);
+  if (write(chatPrefix + chat.id, chat)) persistedChats.add(chat.id);
+}
+
+function currentChat(chatId) {
+  return read(chatPrefix + chatId) ?? (persistedChats.has(chatId) ? null : chats.get(chatId));
+}
+
+function withChatLock(chatId, action) {
+  return navigator.locks ? navigator.locks.request(chatPrefix + chatId, action) : action();
 }
 
 class APIError extends Error {
@@ -93,17 +122,23 @@ class APIError extends Error {
   }
 }
 
-async function request(path, body) {
-  const options = body === undefined ? { cache: "no-store" } : {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  };
+async function request(path, { method = "GET", body } = {}) {
+  const options = { method, cache: "no-store" };
+  if (body !== undefined) {
+    options.headers = { "Content-Type": "application/json" };
+    options.body = JSON.stringify(body);
+  }
   const response = await fetch(new URL(`../${path}`, import.meta.url), options);
+  if (method === "DELETE" && response.status === 204) return;
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw new APIError(response, payload);
   if (!payload) throw new Error("Missing JSON response");
   return payload;
+}
+
+function deleteSession(sessionId) {
+  const student = encodeURIComponent(profile.id);
+  return request(`sessions/${encodeURIComponent(sessionId)}?student_id=${student}`, { method: "DELETE" });
 }
 
 function setStatus(status, text, error = false) {
@@ -111,16 +146,127 @@ function setStatus(status, text, error = false) {
   status.classList.toggle("error", error);
 }
 
-function renderHistory() {
+function historyDetails(chatId) {
+  return historyFallback.get(chatId) ?? read(historyPrefix + chatId) ?? {};
+}
+
+function updateHistoryDetails(chatId, changes) {
+  if (deleting.has(chatId) || !currentChat(chatId)) return;
+  const details = { ...historyDetails(chatId), ...changes };
+  if (write(historyPrefix + chatId, details)) historyFallback.delete(chatId);
+  else historyFallback.set(chatId, details);
+}
+
+const relativeDate = new Intl.RelativeTimeFormat("ru");
+const exactDate = new Intl.DateTimeFormat("ru", { dateStyle: "long", timeStyle: "short" });
+
+function lastUsedLabel(timestamp, now) {
+  const minutes = Math.floor((now - timestamp) / 60_000);
+  if (minutes < 1) return "Только что";
+  if (minutes < 60) return relativeDate.format(-minutes, "minute");
+  if (minutes < 1440) return relativeDate.format(-Math.floor(minutes / 60), "hour");
+  return relativeDate.format(-Math.floor(minutes / 1440), "day");
+}
+
+function renderHistory(focusPinFor) {
   const history = $("#history");
-  const ordered = [...chats.values()].sort((first, second) => second.updated - first.updated);
+  const now = Date.now();
+  const ordered = [...chats.values()].map((chat) => {
+    const details = historyDetails(chat.id);
+    return {
+      chat,
+      pinned: Boolean(details.pinned),
+      lastUsed: Math.max(chat.updated || 0, details.openedAt || 0),
+    };
+  });
+  ordered.sort((first, second) => Number(second.pinned) - Number(first.pinned) || second.lastUsed - first.lastUsed);
   history.replaceChildren();
-  for (const chat of ordered) {
-    const item = button(chat.title, () => openChat(chat), "history-item");
+  for (const { chat, pinned, lastUsed } of ordered) {
+    const item = button("", () => {
+      updateHistoryDetails(chat.id, { openedAt: Date.now() });
+      openChat(chat);
+    }, "history-item");
+    item.setAttribute("aria-label", chat.title);
+    item.append(element("span", chat.title, "history-title"));
+    if (lastUsed) {
+      const time = element("time", lastUsedLabel(lastUsed, now));
+      time.id = `last-used-${chat.id}`;
+      time.dateTime = new Date(lastUsed).toISOString();
+      time.title = exactDate.format(lastUsed);
+      item.setAttribute("aria-describedby", time.id);
+      item.append(time);
+    }
+
+    const actions = historyActions.content.cloneNode(true);
+    const pin = actions.querySelector(".history-pin");
+    pin.title = pinned ? "Открепить чат" : "Закрепить чат";
+    pin.setAttribute("aria-label", `Закрепить чат «${chat.title}»`);
+    pin.setAttribute("aria-pressed", String(pinned));
+    pin.disabled = deleting.has(chat.id);
+    pin.addEventListener("click", () => {
+      updateHistoryDetails(chat.id, { pinned: !historyDetails(chat.id).pinned });
+      renderHistory(chat.id);
+    });
+
+    const remove = actions.querySelector(".history-delete");
+    remove.setAttribute("aria-label", `Удалить чат «${chat.title}»`);
+    remove.disabled = busy.has(chat.id) || deleting.has(chat.id);
+    remove.addEventListener("click", () => void deleteChat(chat));
+    item.disabled = deleting.has(chat.id);
     if (active === chat.id) item.setAttribute("aria-current", "true");
-    history.append(item);
+    const row = element("div", "", "history-row");
+    row.append(item, actions);
+    history.append(row);
+    if (focusPinFor === chat.id) pin.focus();
   }
   if (!ordered.length) history.append(element("p", "Здесь появятся твои задачи."));
+}
+
+function forgetChat(chatId) {
+  chats.delete(chatId);
+  persistedChats.delete(chatId);
+  historyFallback.delete(chatId);
+  drafts.delete(chatId);
+  notices.delete(chatId);
+  if (active === chatId) {
+    openHome();
+    thread.replaceChildren();
+    quick.replaceChildren();
+    $("#composer-slot").replaceChildren();
+    menu.focus();
+  }
+}
+
+async function deleteChat(chat) {
+  if (busy.has(chat.id) || deleting.has(chat.id)) return;
+  if (!window.confirm(`Удалить чат «${chat.title}»? Восстановить его не получится.`)) return;
+  deleting.add(chat.id);
+  setStatus(historyStatus, "Удаляем чат…");
+  renderHistory();
+  try {
+    await withChatLock(chat.id, async () => {
+      const current = currentChat(chat.id);
+      const sessionId = current?.result?.session_id ?? current?.sessionId;
+      if (sessionId) await deleteSession(sessionId);
+      try {
+        localStorage.removeItem(draftPrefix + chat.id);
+        localStorage.removeItem(historyPrefix + chat.id);
+        localStorage.removeItem(chatPrefix + chat.id);
+      } catch (error) {
+        if (persistedChats.has(chat.id)) throw error;
+      }
+      forgetChat(chat.id);
+    });
+    setStatus(historyStatus, "Чат удалён.");
+  } catch {
+    setStatus(historyStatus, "Не удалось удалить чат. Попробуй ещё раз.", true);
+  } finally {
+    deleting.delete(chat.id);
+    if (drawer.open) {
+      renderHistory();
+      if (!drawer.contains(document.activeElement)) $("#new-chat").focus();
+    }
+  }
 }
 
 function setView(chatId) {
@@ -171,17 +317,35 @@ function renderThread(messages) {
     row.append(element("div", message.mine ? "Ты" : "CodeMentor", "speaker"), bubble);
     thread.append(row);
   }
-  thread.scrollTop = thread.scrollHeight;
 }
 
 function renderChat(chat) {
+  const own = !chat.topic;
+  const outgoing = busy.get(chat.id);
+  const composerSlot = $("#composer-slot");
+  const prompt = chat.result?.waiting_for[0]?.value;
+  const welcome = own && !busy.has(chat.id) && !chat.pending &&
+    prompt?.type === "student_case" && !chat.messages.some((message) => message.mine);
+  workspace.classList.toggle("own-chat", own);
+  workspace.classList.toggle("chat-welcome", welcome);
+  $("#chat-welcome").hidden = !welcome;
+  thread.hidden = welcome;
   heading.textContent = chat.title;
-  renderThread(chat.messages);
+  renderThread(own && outgoing ? [...chat.messages, outgoing] : chat.messages);
   quick.replaceChildren();
-  $("#composer-slot").replaceChildren();
+  composerSlot.replaceChildren();
+  requestAnimationFrame(() => {
+    if (active === chat.id) thread.scrollTop = thread.scrollHeight;
+  });
   const notice = notices.get(chat.id);
   if (busy.has(chat.id)) {
     setStatus(chatStatus, "CodeMentor готовит ответ…");
+    if (own) {
+      const form = $("#own-chat-form-template").content.firstElementChild.cloneNode(true);
+      form.querySelector("textarea").placeholder = "Сообщение…";
+      for (const control of form.elements) control.disabled = true;
+      composerSlot.append(form);
+    }
     return;
   }
   if (chat.pending && chat.result) {
@@ -214,16 +378,16 @@ function renderComposer(chat, step) {
   const key = draftPrefix + chat.id;
   const draft = drafts.get(chat.id) ?? read(key) ?? {};
   const saveDraft = () => {
+    if (!currentChat(chat.id)) return;
     drafts.set(chat.id, draft);
     write(key, draft);
   };
-  const form = $("#chat-form-template").content.firstElementChild.cloneNode(true);
   const prompt = chat.result.waiting_for[0].value;
   if (step.composer) {
-    renderOwnComposer(form, chat, prompt, step.composer, draft, saveDraft);
-    $("#composer-slot").append(form);
+    renderOwnComposer(chat, prompt, step.composer, draft, saveDraft);
     return;
   }
+  const form = $("#chat-form-template").content.firstElementChild.cloneNode(true);
   const formFields = form.querySelector(".fields");
   for (const name of step.inputs) {
     const field = fields[name];
@@ -269,22 +433,25 @@ function renderComposer(chat, step) {
   $("#composer-slot").append(form);
 }
 
-function renderOwnComposer(form, chat, prompt, placeholder, draft, saveDraft) {
-  const input = document.createElement("textarea");
-  input.className = "chat-message";
-  input.rows = 3;
-  input.maxLength = 55000;
+function renderOwnComposer(chat, prompt, placeholder, draft, saveDraft) {
+  const form = $("#own-chat-form-template").content.firstElementChild.cloneNode(true);
+  const input = form.querySelector("textarea");
   input.placeholder = placeholder;
-  input.setAttribute("aria-label", "Сообщение");
   input.value = draft.message ?? [
     draft.problem, draft.extra_context, draft.question,
     draft.code && !draft.filename ? `\`\`\`python\n${draft.code}\n\`\`\`` : "",
   ].filter(Boolean).join("\n\n");
-  form.querySelector(".fields").replaceWith(input);
-  attachFile(form, draft, chatStatus, saveDraft);
+  function resizeInput() {
+    const pinned = thread.scrollHeight - thread.clientHeight - thread.scrollTop <= 2;
+    input.style.height = "auto";
+    input.style.height = `${input.scrollHeight}px`;
+    if (pinned) thread.scrollTop = thread.scrollHeight;
+  }
+  attachFile(form, draft, chatStatus, saveDraft, null, () => Boolean(input.value.trim() || draft.filename));
   input.addEventListener("input", () => {
     draft.message = input.value;
     saveDraft();
+    resizeInput();
   });
   submitOnEnter(form, input);
   form.addEventListener("submit", (event) => {
@@ -296,6 +463,8 @@ function renderOwnComposer(form, chat, prompt, placeholder, draft, saveDraft) {
     }
     void send(chat, answer, "", draft.filename, input.value);
   });
+  $("#composer-slot").append(form);
+  resizeInput();
 }
 
 function submitOnEnter(form, input) {
@@ -307,11 +476,14 @@ function submitOnEnter(form, input) {
   });
 }
 
-function attachFile(form, draft, status, changed, code) {
+function attachFile(form, draft, status, changed, code, canSubmit = () => true) {
   const file = form.querySelector("input[type=file]");
   const chip = form.querySelector(".file-chip");
   const submit = form.querySelector("button[type=submit]");
+  const updateSubmit = () => { submit.disabled = file.disabled || !canSubmit(); };
+  form.addEventListener("input", updateSubmit);
   function display() {
+    updateSubmit();
     chip.replaceChildren();
     if (!draft.filename) return;
     chip.append(element("span", draft.filename), button("Убрать", () => {
@@ -348,8 +520,8 @@ function attachFile(form, draft, status, changed, code) {
     } catch {
       setStatus(status, "Не удалось прочитать файл.", true);
     } finally {
-      submit.disabled = false;
       file.disabled = false;
+      updateSubmit();
     }
   });
   display();
@@ -357,14 +529,21 @@ function attachFile(form, draft, status, changed, code) {
 }
 
 async function send(chat, answer, label, filename, messageText) {
-  if (busy.has(chat.id)) return;
-  busy.add(chat.id);
+  if (busy.has(chat.id) || deleting.has(chat.id)) return;
+  const attachment = filename || chat.initial.filename;
+  const rawMessage = messageText ?? chat.initial.messageText;
+  const message = rawMessage === undefined
+    ? studentMessage(answer || chat.initial, label, attachment)
+    : { mine: true, text: rawMessage, filename: attachment, code: attachment ? (answer || chat.initial).code : "" };
+  const outgoing = message.text || message.code ? message : null;
+  busy.set(chat.id, outgoing);
   notices.delete(chat.id);
   const restoreFocus = active === chat.id && workspace.contains(document.activeElement);
   if (active === chat.id) renderChat(chat);
   const sendRequest = async () => {
-    const stored = read(chatPrefix + chat.id);
-    if (stored && stored.version !== chat.version) {
+    const stored = currentChat(chat.id);
+    if (!stored) return;
+    if (stored.version !== chat.version) {
       chats.set(chat.id, stored);
       notices.set(chat.id, { text: "Чат обновился в другой вкладке. Проверь последний ответ." });
       return;
@@ -374,35 +553,37 @@ async function send(chat, answer, label, filename, messageText) {
       notices.set(chat.id, { text: `${offlineMessage} Подключись к сети и попробуй ещё раз.` });
       return;
     }
-    chat.pending = true;
-    chat.version = newId();
-    save(chat);
-
     try {
+      if (!answer && chat.sessionId) await deleteSession(chat.sessionId);
+      if (!currentChat(chat.id)) return;
       const sessionId = answer ? chat.result.session_id : newId();
+      if (!answer) chat.sessionId = sessionId;
+      chat.pending = true;
+      chat.version = newId();
+      save(chat);
       const result = answer
-        ? await request(`sessions/${encodeURIComponent(sessionId)}/resume`, { answer })
+        ? await request(`sessions/${encodeURIComponent(sessionId)}/resume`, { method: "POST", body: { answer } })
         : await request("sessions", {
-          session_id: sessionId,
-          student_id: profile.id,
-          mode: chat.topic ? "practice" : "own",
-          topic: chat.topic,
-          problem: chat.initial.problem || "",
-          code: chat.initial.code || "",
-          question: chat.initial.question || "",
+          method: "POST",
+          body: {
+            session_id: sessionId,
+            student_id: profile.id,
+            mode: chat.topic ? "practice" : "own",
+            topic: chat.topic,
+            problem: chat.initial.problem || "",
+            code: chat.initial.code || "",
+            question: chat.initial.question || "",
+          },
         });
+      if (!currentChat(chat.id)) return;
       if (result.session_id !== sessionId || !Array.isArray(result.waiting_for)) {
         throw new Error("Unexpected session response");
       }
-      const attachment = filename || chat.initial.filename;
-      const rawMessage = messageText ?? chat.initial.messageText;
-      const message = rawMessage === undefined
-        ? studentMessage(answer || chat.initial, label, attachment)
-        : { mine: true, text: rawMessage, filename: attachment, code: attachment ? (answer || chat.initial).code : "" };
-      if (message.text || message.code) chat.messages.push(message);
+      if (outgoing) chat.messages.push(outgoing);
       chat.messages.push(...mentorMessages(chat.result, result));
       const { session_id, status, waiting_for, hints_given, full_solution } = result;
       chat.result = { session_id, status, waiting_for, hints_given, full_solution };
+      delete chat.sessionId;
       chat.initial = {};
       if (answer && !label) {
         drafts.delete(chat.id);
@@ -412,6 +593,7 @@ async function send(chat, answer, label, filename, messageText) {
       chat.pending = false;
       save(chat);
     } catch (error) {
+      if (!currentChat(chat.id)) return;
       const text = error instanceof APIError ? error.message : offlineMessage;
       if (!answer || error.status === 422) chat.pending = false;
       notices.set(chat.id, { text: chat.pending ? `${text} ${uncertainMessage}` : text });
@@ -419,11 +601,7 @@ async function send(chat, answer, label, filename, messageText) {
     }
   };
   try {
-    if (navigator.locks) {
-      await navigator.locks.request(chatPrefix + chat.id, sendRequest);
-    } else {
-      await sendRequest();
-    }
+    await withChatLock(chat.id, sendRequest);
   } catch {
     notices.set(chat.id, { text: "Не удалось отправить запрос. Попробуй ещё раз." });
   } finally {
@@ -470,6 +648,7 @@ for (const topic of topics) {
 }
 
 menu.addEventListener("click", () => {
+  if (!deleting.size) setStatus(historyStatus, "");
   renderHistory();
   drawer.showModal();
   menu.setAttribute("aria-expanded", "true");

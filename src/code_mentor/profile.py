@@ -56,6 +56,17 @@ class StudentProfileStore:
                 VALUES(?,?,?,?,?,?)""", (student_id, session_id, turn, question, answer,
                 datetime.now(timezone.utc).isoformat()))
 
+    def delete_session(self, session_id: str, student_id: str) -> None:
+        with self._lock, self._connect() as con:
+            con.execute(
+                "DELETE FROM student_events WHERE student_id=? AND session_id=?",
+                (student_id, session_id),
+            )
+            con.execute(
+                "DELETE FROM knowledge_chat_turns WHERE student_id=? AND session_id=?",
+                (student_id, session_id),
+            )
+
     def read(self, student_id: str) -> dict[str, Any]:
         with self._lock, self._connect() as con:
             rows = con.execute("""SELECT event_id,session_id,event_type,concept,payload,created_at

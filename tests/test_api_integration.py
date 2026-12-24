@@ -1,3 +1,4 @@
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -21,10 +22,19 @@ def test_frontend_and_its_assets_are_served_with_the_api() -> None:
         landing = client.get("/")
         assert landing.status_code == 200
         assert landing.headers["content-type"].startswith("text/html")
-        for asset in ("app.js", "style.css", "computer.png"):
-            assert f'./assets/{asset}"' in landing.text
-            assert client.get(f"/assets/{asset}").status_code == 200
-        assert client.get("/assets/workflow.js").status_code == 200
+        assert landing.headers["cache-control"] == "no-cache"
+        for asset in ("app.js", "style.css"):
+            assert f'./assets/{asset}?' in landing.text
+        assert client.get("/assets/computer.png").status_code == 200
+        for asset in ("app.js", "style.css", "workflow.js"):
+            response = client.get(f"/assets/{asset}")
+            assert response.status_code == 200
+            assert response.headers["cache-control"] == "no-cache"
+            revalidated = client.get(
+                f"/assets/{asset}", headers={"If-None-Match": response.headers["etag"]}
+            )
+            assert revalidated.status_code == 304
+            assert revalidated.headers["cache-control"] == "no-cache"
         assert client.get("/openapi.json").status_code == 200
 
 
@@ -101,3 +111,50 @@ def test_restart_resumes_next_hint_and_preserves_profile_evidence() -> None:
             if event["type"] == "request_hint"
         ] == [1, 2]
         assert [event["type"] for event in events].count("session_finished") == 1
+
+
+def test_delete_chat_removes_checkpoints_and_evidence_for_only_that_session(tmp_path: Path) -> None:
+    delete_url = "/sessions/remove-me"
+    resume_url = f"{delete_url}/resume"
+    start = {
+        "session_id": "remove-me",
+        "student_id": "student",
+        "mode": "own",
+        "problem": "Вывести 1",
+        "code": "print(0)",
+    }
+
+    with TestClient(app) as client:
+        for session_id in ("remove-me", "keep-me"):
+            started = client.post("/sessions", json={**start, "session_id": session_id})
+            assert started.status_code == 200, started.text
+            dialogue = client.post(
+                f"/sessions/{session_id}/resume",
+                json={"answer": {"action": "finish", "want_chat": True}},
+            )
+            assert dialogue.json()["waiting_for"][0]["value"]["type"] == "knowledge_dialogue"
+            reply = client.post(
+                f"/sessions/{session_id}/resume",
+                json={"answer": {"action": "message", "text": f"Что повторить? {session_id}"}},
+            )
+            assert reply.status_code == 200, reply.text
+
+        assert client.delete(delete_url, params={"student_id": "other"}).status_code == 404
+        assert client.post("/sessions", json={**start, "student_id": "other"}).status_code == 400
+        previous = client.get("/students/student/profile").json()
+        assert {event["session_id"] for event in previous["events"]} == {"remove-me", "keep-me"}
+        assert len(previous["recent_chat"]) == 2
+        assert client.delete(delete_url, params={"student_id": "student"}).status_code == 204
+        assert client.delete(delete_url, params={"student_id": "student"}).status_code == 204
+
+    with TestClient(app) as restarted:
+        answer = {"answer": {"action": "done"}}
+        assert restarted.post(resume_url, json=answer).status_code == 400
+        assert restarted.post("/sessions/keep-me/resume", json=answer).status_code == 200
+        profile = restarted.get("/students/student/profile").json()
+        assert {event["session_id"] for event in profile["events"]} == {"keep-me"}
+        assert [turn["question"] for turn in profile["recent_chat"]] == ["Что повторить? keep-me"]
+
+    with sqlite3.connect(tmp_path / "checkpoints.sqlite") as db:
+        assert db.execute("SELECT DISTINCT thread_id FROM checkpoints").fetchall() == [("keep-me",)]
+        assert db.execute("SELECT DISTINCT thread_id FROM writes").fetchall() == [("keep-me",)]

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from threading import Lock
 from typing import Any
 
 from langgraph.types import Command
@@ -47,10 +48,14 @@ class MentorService:
         self.graph = make_graph(llm, profiles, runner, checkpointer=checkpointer,
                                 task_provider=task_provider)
         self.profiles = profiles
+        self._session_locks = tuple(Lock() for _ in range(64))
 
     @staticmethod
     def config(thread_id: str):
         return {"configurable": {"thread_id": thread_id}}
+
+    def _session_lock(self, session_id: str):
+        return self._session_locks[hash(session_id) % len(self._session_locks)]
 
     def start(self, session_id: str, student_id: str, mode: str = "",
               topic: str = "", problem: str = "", code: str = "",
@@ -66,15 +71,31 @@ class MentorService:
                    "problem": problem, "code": code, "question": question,
                    "tests": tests or [], "attempt": 1, "hints_given": 0,
                    "events": [], "extra_choice_set": False, "chat_choice_set": False}
-        result = self.graph.invoke(initial, config=self.config(session_id))
-        return self.present(result, session_id)
+        config = self.config(session_id)
+        with self._session_lock(session_id):
+            owner = self.graph.get_state(config).values.get("student_id")
+            if owner is not None and owner != student_id:
+                raise ValueError("Session ID is already in use")
+            result = self.graph.invoke(initial, config=config)
+            return self.present(result, session_id)
 
     def resume(self, session_id: str, answer: Any):
-        state = self.graph.get_state(self.config(session_id))
-        if not state.next:
-            raise ValueError("Session is not waiting for an answer (or has ended)")
-        result = self.graph.invoke(Command(resume=answer), config=self.config(session_id))
-        return self.present(result, session_id)
+        config = self.config(session_id)
+        with self._session_lock(session_id):
+            state = self.graph.get_state(config)
+            if not state.next:
+                raise ValueError("Session is not waiting for an answer (or has ended)")
+            result = self.graph.invoke(Command(resume=answer), config=config)
+            return self.present(result, session_id)
+
+    def delete_session(self, session_id: str, student_id: str) -> bool:
+        with self._session_lock(session_id):
+            state = self.graph.get_state(self.config(session_id))
+            if state.values and state.values.get("student_id") != student_id:
+                return False
+            self.profiles.delete_session(session_id, student_id)
+            self.graph.checkpointer.delete_thread(session_id)
+            return True
 
     def present(self, result: dict[str, Any], session_id: str):
         interrupts = result.get("__interrupt__", ())
