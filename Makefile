@@ -1,6 +1,7 @@
 PYTHON ?= python3
+MCP_PORT ?= 3000
 
-.PHONY: help install test test-graph demo api graph
+.PHONY: help install test test-graph demo api graph mcp-up mcp-down mcp-local
 
 help:
 	@printf '%s\n' \
@@ -9,6 +10,9 @@ help:
 	  'make test-graph  Check the diagram specification and registered wiring' \
 	  'make demo        Run the offline tutoring session' \
 	  'make api         Serve the web app and mock API on 127.0.0.1:8000' \
+	  'make mcp-up      Build and start LeetCode MCP with Docker Compose' \
+	  'make mcp-down    Stop the LeetCode MCP container' \
+	  'make mcp-local   Run LeetCode MCP via Node.js on the host' \
 	  'make graph       Regenerate docs/workflow.svg (requires Graphviz dot)'
 
 install:
@@ -25,6 +29,15 @@ demo:
 
 api:
 	CODE_MENTOR_MODE=mock $(PYTHON) -m uvicorn code_mentor.api:app --host 127.0.0.1 --port 8000
+
+mcp-up:
+	docker compose up -d --build leetcode-mcp
+
+mcp-down:
+	docker compose stop leetcode-mcp
+
+mcp-local:
+	npx -y @jinzcdev/leetcode-mcp-server@1.5.1 --site global --transport http --host 127.0.0.1 --port $(MCP_PORT)
 
 graph:
 	$(PYTHON) scripts/render_graph.py

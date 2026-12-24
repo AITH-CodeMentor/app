@@ -1,0 +1,7 @@
+services:
+  leetcode-mcp:
+    build: ./docker/leetcode-mcp
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MCP_PORT:-3000}:3000"
