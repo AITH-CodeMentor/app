@@ -27,6 +27,10 @@ class StudentProfileStore:
                 PRIMARY KEY(session_id, turn)
             )""")
             con.execute("CREATE INDEX IF NOT EXISTS chat_by_student ON knowledge_chat_turns(student_id, created_at)")
+            con.execute("""CREATE TABLE IF NOT EXISTS tutoring_turns (
+                student_id TEXT NOT NULL, session_id TEXT NOT NULL, turn INTEGER NOT NULL,
+                payload TEXT NOT NULL, PRIMARY KEY(student_id, session_id, turn)
+            )""")
 
     def _connect(self):
         return sqlite3.connect(self.path, timeout=10)
@@ -56,8 +60,25 @@ class StudentProfileStore:
                 VALUES(?,?,?,?,?,?)""", (student_id, session_id, turn, question, answer,
                 datetime.now(timezone.utc).isoformat()))
 
+    def tutoring_turns(self, student_id: str, session_id: str, start: int) -> list[dict[str, str]]:
+        with self._lock, self._connect() as con:
+            rows = con.execute(
+                "SELECT payload FROM tutoring_turns WHERE student_id=? AND session_id=? "
+                "AND turn>=? ORDER BY turn", (student_id, session_id, start)
+            ).fetchall()
+        return [json.loads(row[0]) for row in rows]
+
+    def save_tutoring_turn(self, student_id: str, session_id: str, turn: int, payload: dict[str, str]) -> None:
+        with self._lock, self._connect() as con:
+            con.execute("INSERT OR IGNORE INTO tutoring_turns VALUES(?,?,?,?)",
+                        (student_id, session_id, turn, json.dumps(payload, ensure_ascii=False)))
+
     def delete_session(self, session_id: str, student_id: str) -> None:
         with self._lock, self._connect() as con:
+            con.execute(
+                "DELETE FROM tutoring_turns WHERE student_id=? AND session_id=?",
+                (student_id, session_id),
+            )
             con.execute(
                 "DELETE FROM student_events WHERE student_id=? AND session_id=?",
                 (student_id, session_id),

@@ -6,9 +6,9 @@ from typing import Any, TypedDict
 
 class MentorState(TypedDict, total=False):
     session_id: str
-    entry_mode: str  # own | practice
+    entry_mode: str
     case_received: bool
-    task_concept: str  # selected topic for MCP LeetCode
+    task_concept: str
     student_id: str
     problem: str
     code: str
@@ -18,7 +18,6 @@ class MentorState(TypedDict, total=False):
     generated_task: str
     awaiting_generated_task: bool
 
-    # LLM diagnosis, deterministic gate results, and execution evidence
     diagnosis: dict[str, Any]
     analysis_diagnosis: dict[str, Any]
     enough: bool
@@ -27,12 +26,11 @@ class MentorState(TypedDict, total=False):
     extra_context: str
     run_required: bool
     execution: dict[str, Any]
-    run_outcome: str   # success | crashed
-    error_origin: str  # logic | container
+    run_outcome: str
+    error_origin: str
     analysis_error_text: str
     attempt: int
 
-    # Hint level and issue identity persist across attempts of the same concept
     current_issue: str
     knowledge_hypothesis: dict[str, Any]
     hypothesis_version: str
@@ -41,19 +39,24 @@ class MentorState(TypedDict, total=False):
     hint_candidate: str
     hint_text: str
     leak_detected: bool
-    hint_review: dict[str, Any]  # LLM-as-a-Judge decisions; not a guarantee
+    hint_review: dict[str, Any]
     full_solution_text: str
 
-    # Human interaction
     action: str
     pending_code: str
+    pending_question: str
+    tutoring_turn: int
+    tutoring_history: list[dict[str, str]]
+    student_intent: str
+    student_message: str
+    confusion_topic: str
+    understanding_status: str
     chat_choice: bool
     chat_choice_set: bool
     dialogue_history: list[dict[str, str]]
     extra_choice: bool
     extra_choice_set: bool
 
-    # Persisted/terminal outcome
     final_status: str
     audit_reason: str
     events: list[dict[str, Any]]

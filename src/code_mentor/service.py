@@ -98,11 +98,12 @@ class MentorService:
     def present(self, result: dict[str, Any], session_id: str):
         interrupts = result.get("__interrupt__", ())
         paused = [{"value": obj.value, "id": getattr(obj, "id", None)} for obj in interrupts]
+        discussing = any(item["value"].get("type") == "tutoring_reply" for item in paused)
         state = self.graph.get_state(self.config(session_id))
         s = state.values
         return {"session_id": session_id, "status": "waiting" if state.next else "ended",
                 "waiting_for": paused,
-                "hint": s.get("hint_text", ""), "hint_level": s.get("hint_level", 0),
+                "hint": "" if discussing else s.get("hint_text", ""), "hint_level": s.get("hint_level", 0),
                 "hints_given": s.get("hints_given", 0),
                 "full_solution": s.get("full_solution_text", ""),
                 "generated_task": s.get("generated_task", ""),

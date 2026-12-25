@@ -7,7 +7,7 @@ from typing import Any
 
 MAX_CODE_LENGTH = 20_000
 MAX_PROBLEM_LENGTH = 15_000
-MAX_HINTS = 3  # diagram: "До 3 раз" / "Больше 3 раз"
+MAX_HINTS = 3
 
 
 def code_hash(code: str) -> str:
@@ -18,7 +18,7 @@ def initial_missing(problem: str, code: str) -> str:
     if not problem.strip():
         return "Пришли условие задачи."
     if not code.strip():
-        return "Пришли свою попытку решения — код программы."
+        return "Что вызывает трудности? Можем обсудить условие или идею. Если уже есть код, присылай."
     if len(problem) > MAX_PROBLEM_LENGTH:
         return f"Условие слишком длинное (лимит {MAX_PROBLEM_LENGTH} символов)."
     if len(code) > MAX_CODE_LENGTH:

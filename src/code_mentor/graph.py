@@ -18,12 +18,10 @@ from .rules import (MAX_HINTS, code_hash, initial_missing, merge_fields,
 from .sandbox import DisabledSandbox, Sandbox
 from .state import MentorState
 from .tasks import TaskProvider, UnconfiguredLeetCodeTaskProvider
+from .tutoring import resolve_message, reviewed_text
 
 
-# Each ID corresponds to ONE labelled box in the user's original drawing.
 BLOCK_LABELS = {
-    # Верхняя часть рисунка. Два отдельных узла загрузки профиля отражают
-    # два ОТДЕЛЬНО НАРИСОВАННЫХ прямоугольника.
     "start_question": "Вопрос студенту: Студент хочет пообщаться о задаче или пройти обучение на уже известную ему нехватку знаний в конкретной теме?",
     "practice_profile": "Загрузка профиля знаний студента",
     "student_input": "Условие, код и вопрос студента",
@@ -56,8 +54,6 @@ BLOCK_LABELS = {
     "generate_assignment": "Создание условия задачи для студента (mcp leetcode)",
 }
 
-# РЁБРА ПЕРЕПИСАНЫ С ПРИЛОЖЕННОЙ СТРАНИЦЫ PDF.
-# Это проверяемый список, а не альтернативная архитектура.
 EDGE_SPEC = [
     ("START", "start_question", ""),
     ("start_question", "student_input", "Получаем кейс с задачей от студента"),
@@ -102,8 +98,6 @@ EDGE_SPEC = [
     ("generate_assignment", "student_input", "Ожидаем решения задачи от студента"),
 ]
 
-# Bookkeeping exceptions: use per-thread idempotent SQLite events to avoid
-# duplication on retries. GraphSaver checkpoint belongs to the application.
 
 
 def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
@@ -161,29 +155,70 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
         """Right-side original «Загрузка профиля знаний студента»: Python + LLM."""
         return _read_and_analyze_profile(s)
 
+    def wait_for_student(s: MentorState, prompt: dict) -> tuple[Any, dict]:
+        start = s.get("tutoring_turn", 0)
+        history = list(s.get("tutoring_history", []))
+        updates = {}
+        reply = prompt.get("message") or prompt.get("hint", "")
+        response = interrupt(prompt)
+        cached = None
+        index = 0
+        while isinstance(response, dict) and response.get("action") == "message":
+            text = response.get("text", "")
+            code = response.get("code", "")
+            if not isinstance(text, str) or not isinstance(code, str):
+                raise ValueError("Ожидался текст сообщения или код.")
+            if code.strip():
+                fields = {"action": "new_attempt", "code": code}
+                if text.strip():
+                    fields["problem" if not s.get("problem") else "question"] = text.strip()
+                return fields, updates
+            if not text.strip() or len(text) > 20000:
+                raise ValueError("Отправь непустое сообщение до 20 000 символов.")
+            student, session = s["student_id"], s["session_id"]
+            if cached is None:
+                cached = profiles.tutoring_turns(student, session, start)
+            if index < len(cached):
+                turn = cached[index]
+                if turn["message"] != text:
+                    raise ValueError("История сообщений изменилась. Открой чат заново.")
+            else:
+                choice, turn = resolve_message(llm, s, prompt, history, reply, text)
+                if choice is not None:
+                    return choice, {**updates, "student_intent": turn["intent"], "student_message": text}
+                profiles.save_tutoring_turn(student, session, start + index, turn)
+            reply = turn["answer"]
+            history = [*history[-5:], turn]
+            index += 1
+            updates = {"tutoring_turn": start + index, "tutoring_history": history,
+                       "student_message": text, "student_intent": turn["intent"],
+                       "confusion_topic": turn["confusion_topic"], "understanding_status": "unverified"}
+            response = interrupt({"type": "tutoring_reply", "message": reply, "stage": prompt["type"]})
+        return response, updates
+
     def student_input(s: MentorState) -> dict[str, Any]:
         """Ввод кейса; после генерации задачи обязательно ждём код от студента."""
         if s.get("awaiting_generated_task"):
-            answer = interrupt({"type": "solve_generated_task",
+            answer, updates = wait_for_student(s, {"type": "solve_generated_task",
                 "problem": s.get("problem", ""),
-                "message": "Реши предложенную задачу и отправь свой код.",
+                "message": "С чего хочешь начать? Можем разобрать условие, обсудить идею или проверить твой код.",
                 "expected_fields": ["code", "question"]})
             if not isinstance(answer, dict):
                 raise ValueError("Ожидается {'code': '...', 'question': '...'}")
             fields = merge_fields(s, answer)
-            return {**fields, "awaiting_generated_task": False, "case_received": True,
+            return {**updates, **fields, "awaiting_generated_task": False, "case_received": True,
                     "execution": {}, "diagnosis": {}, "analysis_diagnosis": {},
                     "extra_context": "", "hints_given": 0,
                     "current_issue": "", "attempt": 1, "context_changed": False}
         if s.get("case_received"):
             return {"attempt": s.get("attempt", 1), "hints_given": s.get("hints_given", 0),
                     "events": s.get("events", [])}
-        answer = interrupt({"type": "student_case",
+        answer, updates = wait_for_student(s, {"type": "student_case",
             "message": "Отправь условие задачи, свою попытку решения и вопрос.",
             "expected_fields": ["problem", "code", "question", "tests"]})
         if not isinstance(answer, dict):
             raise ValueError("Ожидается словарь с условиями/кодом/вопросом")
-        return {**merge_fields(s, answer), "case_received": True,
+        return {**updates, **merge_fields(s, answer), "case_received": True,
                 "attempt": 1, "hints_given": 0, "events": s.get("events", [])}
 
     def load_profile(s: MentorState) -> dict[str, Any]:
@@ -208,8 +243,6 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
                 "execution": s.get("execution", {}), "extra_context": s.get("extra_context", "")})
         return {"diagnosis": diag.model_dump(), "context_changed": False}
 
-    # Gate after first analysis. Clarification and enriched runtime context
-    # return here per original arrows, not to a newly invented analysis node.
     def enough_data(s: MentorState) -> dict[str, Any]:
         diag = s.get("diagnosis", {})
         missing = initial_missing(s.get("problem", ""), s.get("code", ""))
@@ -232,12 +265,12 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
 
     def clarify_student(s: MentorState) -> dict[str, Any]:
         """Human input; LangGraph pauses and resumes this SAME node."""
-        response = interrupt({"type": "clarification", "message": s.get("missing_question") or "Уточни данные задачи.",
+        response, updates = wait_for_student(s, {"type": "clarification", "message": s.get("missing_question") or "Уточни данные задачи.",
                               "accepted_fields": ["problem", "code", "question", "tests", "extra_context"]})
         if not isinstance(response, dict):
             response = {"extra_context": str(response)}
         fields = merge_fields(s, response)
-        return {**fields, "context_changed": True}
+        return {**updates, **fields, "context_changed": True}
 
     def need_run(s: MentorState) -> dict[str, Any]:
         return {"run_required": need_execution(s)}
@@ -255,14 +288,13 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
         return "crashed" if s.get("run_outcome") == "crashed" else "execution_result"
 
     def crashed(s: MentorState) -> dict[str, Any]:
-        return {}  # diagram's "Упал с ошибкой"
+        return {}
 
     def execution_result(s: MentorState) -> dict[str, Any]:
-        return {}  # successful result goes back to "Анализ решения..."
+        return {}
 
     def analyze_error(s: MentorState) -> dict[str, Any]:
         e = s.get("execution", {})
-        # Infrastructure vs program error can be determined from the executor's status.
         if e.get("status") == "container_error":
             return {"error_origin": "container", "analysis_error_text": str(e.get("error", ""))}
         note = llm.interpret_runtime_error({"problem": s.get("problem", ""),
@@ -273,10 +305,10 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
         return "container_error" if s.get("error_origin") == "container" else "logic_error"
 
     def logic_error(s: MentorState) -> dict[str, Any]:
-        return {}  # diagram's labelled branch
+        return {}
 
     def container_error(s: MentorState) -> dict[str, Any]:
-        return {}  # diagram's labelled branch
+        return {}
 
     def enrich_context(s: MentorState) -> dict[str, Any]:
         err = s.get("analysis_error_text", "")
@@ -334,6 +366,7 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
         level = min(MAX_HINTS, s.get("hints_given", 0) + 1)
         reply = llm.hint({"level": level, "problem": s.get("problem", ""),
             "student_code": s.get("code", ""), "diagnosis": s.get("diagnosis", {}),
+            "tutoring_history": s.get("tutoring_history", []),
             "knowledge_hypothesis": s.get("knowledge_hypothesis", {}),
             "previous_hints": [x.get("hint", "") for x in s.get("events", []) if x.get("kind") == "hint"],
             "profile": s.get("profile", {})})
@@ -348,60 +381,21 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
         """
         level = max(1, min(MAX_HINTS, s.get("hint_level", 1)))
         candidate = str(s.get("hint_candidate", "") or "").strip()
-        review_history: list[dict[str, Any]] = []
-        any_leak = False
-        approved_hint = ""
-        fallback_reason = ""
         base = {
             "problem": s.get("problem", ""),
             "student_code": s.get("code", ""),
             "student_question": s.get("question", ""),
             "hint_level": level,
+            "tutoring_history": s.get("tutoring_history", []),
             "diagnosis": s.get("diagnosis", {}),
             "knowledge_hypothesis": s.get("knowledge_hypothesis", {}),
             "previous_hints": [x.get("hint", "") for x in s.get("events", [])
                                if x.get("kind") == "hint"],
         }
-        for attempt in range(2):  # initial attempt + ONE internal rewrite
-            if not candidate:
-                fallback_reason = "Модель вернула пустую подсказку"
-                break
-            try:
-                verdict = llm.review_hint({**base, "candidate_hint": candidate})
-                result = verdict.model_dump()
-            except Exception as exc:
-                # Fail closed rather than emitting a candidate that was not reviewed.
-                fallback_reason = f"Проверка LLM недоступна: {type(exc).__name__}"
-                break
-
-            leak = result.get("leaks_solution") is not False
-            follows_level = result.get("follows_hint_level") is True
-            any_leak |= leak
-            review_history.append({
-                "attempt": attempt + 1,
-                "leaks_solution": leak,
-                "follows_hint_level": follows_level,
-                # Do NOT persist the judge's free-text reason: it may
-                # quote the rejected answer and leak the solution to UI/logs.
-            })
-            if not leak and follows_level:
-                approved_hint = candidate
-                break
-            fallback_reason = "Подсказка отклонена проверяющей LLM"
-            if attempt == 0:
-                try:
-                    rewrite = llm.hint({
-                        **base,
-                        "level": level,
-                        "review_feedback": str(result.get("reason", ""))[:500],
-                        "revision_guidance": str(result.get("revision_guidance", ""))[:500],
-                        "rejected_hint": candidate,
-                    })
-                    candidate = rewrite.hint.strip()
-                except Exception as exc:
-                    fallback_reason = f"Перегенерация не удалась: {type(exc).__name__}"
-                    break
-
+        approved_hint, review_history, fallback_reason = reviewed_text(
+            llm, base, candidate, lambda data: llm.hint({**data, "level": level}).hint
+        )
+        any_leak = any(check["leaks_solution"] for check in review_history)
         used_fallback = not bool(approved_hint)
         text = approved_hint if approved_hint else safe_fallback(level)
         events = list(s.get("events", []))
@@ -430,14 +424,7 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
         return {"full_solution_text": answer.explanation + "\n" + answer.corrected_code,
                 "final_status": "full_solution_given"}
 
-    def student_actions(s: MentorState) -> dict[str, Any]:
-        """No database mutation before interrupt: node replays when resumed."""
-        choice = interrupt({"type": "student_action", "hint": s.get("hint_text", ""),
-                            "hint_level": s.get("hint_level", 1),
-                            "actions": ["new_attempt", "request_hint", "finish"]})
-        if not isinstance(choice, dict) or choice.get("action") not in {"new_attempt", "request_hint", "finish"}:
-            raise ValueError("Expected {'action': 'new_attempt' | 'request_hint' | 'finish'}")
-        action = choice["action"]
+    def record_action(s: MentorState, action: str) -> None:
         concept = s.get("diagnosis", {}).get("concept", "")
         event_key = f"{s.get('session_id','')}:{s.get('attempt',1)}:{s.get('hints_given',0)}:{action}"
         profiles.record(event_id=event_key, student_id=s.get("student_id", "anonymous"),
@@ -445,9 +432,20 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
                         concept=concept, payload={"issue": s.get("current_issue", ""),
                             "hint_level": s.get("hint_level", 1), "leak": s.get("leak_detected", False),
                         "knowledge_gap_hypothesis": s.get("knowledge_hypothesis", {}).get("knowledge_gap_hypothesis", ""),
-                        "hypothesis_status": "unconfirmed"})
+                         "hypothesis_status": "unconfirmed"})
+
+    def student_actions(s: MentorState) -> dict[str, Any]:
+        choice, updates = wait_for_student(s, {"type": "student_action", "hint": s.get("hint_text", ""),
+                            "hint_level": s.get("hint_level", 1),
+                            "actions": ["new_attempt", "request_hint", "finish"]})
+        if not isinstance(choice, dict) or choice.get("action") not in {"new_attempt", "request_hint", "finish"}:
+            raise ValueError("Expected {'action': 'new_attempt' | 'request_hint' | 'finish'}")
+        action = choice["action"]
+        if action != "new_attempt":
+            record_action(s, action)
         new_code = choice.get("code", "")
-        return {"action": action, "pending_code": new_code if isinstance(new_code, str) else "",
+        return {**updates, "action": action, "pending_code": new_code if isinstance(new_code, str) else "",
+                "pending_question": merge_fields(s, choice).get("question", ""),
                 "chat_choice_set": isinstance(choice.get("want_chat"), bool),
                 "chat_choice": bool(choice.get("want_chat", False)),
                 "extra_choice_set": isinstance(choice.get("want_extra"), bool),
@@ -458,22 +456,25 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
                 "finish": "finishes"}[s["action"]]
 
     def requests_hint(s: MentorState) -> dict[str, Any]:
-        return {}  # returns to fix_hypothesis in drawing
+        return {}
 
     def new_attempt(s: MentorState) -> dict[str, Any]:
         code = s.get("pending_code", "")
         if not code.strip():
-            answer = interrupt({"type": "new_attempt", "message": "Отправь новую версию кода.",
+            answer, updates = wait_for_student(s, {"type": "new_attempt", "message": "Отправь новую версию кода.",
                                 "accepted_fields": ["code", "question", "tests"]})
             if not isinstance(answer, dict) or not isinstance(answer.get("code"), str):
                 raise ValueError("Expected {'code': '...'}")
-            changes = merge_fields(s, answer)
+            changes = {**updates, **merge_fields(s, answer)}
         else:
             changes = {"code": code}
+            if s.get("pending_question"):
+                changes["question"] = s["pending_question"]
         if not changes.get("code", "").strip():
             raise ValueError("New attempt must contain nonempty code")
+        record_action(s, "new_attempt")
         return {**changes, "attempt": s.get("attempt", 1) + 1,
-                "pending_code": "", "execution": {}, "diagnosis": {},
+                "pending_code": "", "pending_question": "", "execution": {}, "diagnosis": {},
                 "analysis_diagnosis": {},
                 "analysis_error_text": "", "extra_context": "", "context_changed": False,
                 "knowledge_hypothesis": {}, "hypothesis_version": ""}
@@ -528,8 +529,6 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
             if not question:
                 answer = "Напиши вопрос о своих знаниях, ошибках или изучении Python."
             else:
-                # Per-turn persistence makes LangGraph replay deterministic for
-                # completed turns: no second LLM charge and no duplicate events.
                 previous = profiles.get_chat_turn(s.get("session_id", ""), len(history))
                 if previous is not None:
                     if previous["question"] != question:
@@ -553,7 +552,7 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
 
     def wants_extra(s: MentorState) -> dict[str, Any]:
         if s.get("extra_choice_set"):
-            return {}  # choice was submitted alongside finish
+            return {}
         reply = interrupt({"type": "extra_task_choice", "question": "Хочешь дополнительное задание?",
                            "choices": ["yes", "no"]})
         if isinstance(reply, dict):
@@ -593,6 +592,9 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
         if not statement:
             raise ValueError("LLM вернула пустое условие задачи")
         return {"problem": statement, "code": "", "question": "", "tests": [],
+                "tutoring_history": [], "student_message": "", "student_intent": "",
+                "confusion_topic": "", "understanding_status": "unverified",
+                "hint_text": "", "hint_level": 0, "events": [],
                 "generated_task": statement, "awaiting_generated_task": True,
                 "diagnosis": {}, "analysis_diagnosis": {}, "execution": {},
                 "hints_given": 0, "current_issue": "",
