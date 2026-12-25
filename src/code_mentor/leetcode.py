@@ -20,7 +20,7 @@ _TOPICS = {
     "math": ("математ", "арифмет", "arithmetic"),
     "simulation": (
         "цикл", "границ", "услов", "синтаксис", "range", "loop", "for", "while",
-        "condition", "python basics", "python syntax", "off by one",
+        "condition", "python basics", "syntax", "off by one", "boundary", "bounds",
     ),
     "two-pointers": ("два указателя",),
     "dynamic-programming": ("динамическ",),

@@ -270,6 +270,11 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
         if not isinstance(response, dict):
             response = {"extra_context": str(response)}
         fields = merge_fields(s, response)
+        if "extra_context" in fields:
+            fields["student_clarifications"] = merge_fields(
+                {"extra_context": s.get("student_clarifications", "")},
+                {"extra_context": response["extra_context"]},
+            )["extra_context"]
         return {**updates, **fields, "context_changed": True}
 
     def need_run(s: MentorState) -> dict[str, Any]:
@@ -476,7 +481,8 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
         return {**changes, "attempt": s.get("attempt", 1) + 1,
                 "pending_code": "", "pending_question": "", "execution": {}, "diagnosis": {},
                 "analysis_diagnosis": {},
-                "analysis_error_text": "", "extra_context": "", "context_changed": False,
+                "analysis_error_text": "", "extra_context": s.get("student_clarifications", ""),
+                "context_changed": False,
                 "knowledge_hypothesis": {}, "hypothesis_version": ""}
 
     def finishes(s: MentorState) -> dict[str, Any]:
@@ -592,6 +598,7 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
         if not statement:
             raise ValueError("LLM вернула пустое условие задачи")
         return {"problem": statement, "code": "", "question": "", "tests": [],
+                "student_clarifications": "", "extra_context": "",
                 "tutoring_history": [], "student_message": "", "student_intent": "",
                 "confusion_topic": "", "understanding_status": "unverified",
                 "hint_text": "", "hint_level": 0, "events": [],

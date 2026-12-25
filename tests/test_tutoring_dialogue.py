@@ -128,6 +128,14 @@ def test_question_about_clarification_then_supply_missing_input():
         start(client, problem="Удвоить число", code="# NEED_INPUT\nprint(1)")
         assert prompt(send(client, "Не понимаю"))["stage"] == "clarification"
         assert prompt(send(client, "input=3, expected=6"))["type"] == "student_action"
+        revised = send(client, "", code="# NEED_INPUT\nprint(2 * int(input()))")
+        assert prompt(revised)["type"] == "student_action"
+        extra = client.post(
+            "/sessions/chat/resume",
+            json={"answer": {"action": "finish", "want_chat": False, "want_extra": True}},
+        ).json()
+        assert prompt(extra)["type"] == "solve_generated_task"
+        assert prompt(send(client, "", code="# NEED_INPUT\nprint(0)"))["type"] == "clarification"
 
 
 def test_student_can_supply_problem_after_first_question_and_code_after_discussion():

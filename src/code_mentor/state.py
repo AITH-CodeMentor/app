@@ -24,6 +24,7 @@ class MentorState(TypedDict, total=False):
     missing_question: str
     context_changed: bool
     extra_context: str
+    student_clarifications: str
     run_required: bool
     execution: dict[str, Any]
     run_outcome: str

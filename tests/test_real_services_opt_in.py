@@ -16,27 +16,27 @@ def _live_required():
         pytest.skip("Real API requests disabled; set CODE_MENTOR_RUN_LIVE_TESTS=1")
 
 
-def test_real_llm_profile_analysis():
+@pytest.fixture
+def live_mentor():
     _live_required()
-    pytest.importorskip("langchain_openai")
-    if not os.getenv("OPENAI_API_KEY"):
-        pytest.skip("OPENAI_API_KEY is absent")
-    from code_mentor.llm import OpenAIMentor, ProfileAnalysisOutput
-    llm = OpenAIMentor(model=os.getenv("OPENAI_MODEL", "gpt-4.1-mini"))
-    result = llm.analyze_profile({"events": [], "recent_chat": [], "possible_difficulties": {}})
+    if not os.getenv("CODE_MENTOR_OPENCODE_MODEL"):
+        pytest.importorskip("langchain_openai")
+        if not os.getenv("OPENAI_API_KEY"):
+            pytest.skip("No real model configured")
+    from code_mentor.service import real_mentor
+    return real_mentor()
+
+
+def test_real_llm_profile_analysis(live_mentor):
+    from code_mentor.llm import ProfileAnalysisOutput
+    result = live_mentor.analyze_profile({"events": [], "recent_chat": [], "possible_difficulties": {}})
     assert isinstance(result, ProfileAnalysisOutput)
     assert result.summary.strip()
 
 
-def test_real_llm_hint_judge_schema():
-    _live_required()
-    pytest.importorskip("langchain_openai")
-    if not os.getenv("OPENAI_API_KEY"):
-        pytest.skip("OPENAI_API_KEY is absent")
-    from code_mentor.llm import OpenAIMentor, HintReviewOutput
-    llm = OpenAIMentor(model=os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
-                       judge_model=os.getenv("OPENAI_JUDGE_MODEL") or None)
-    result = llm.review_hint({
+def test_real_llm_hint_judge_schema(live_mentor):
+    from code_mentor.llm import HintReviewOutput
+    result = live_mentor.review_hint({
         "problem": "Вывести числа 1..5 включительно", "student_code": "for i in range(1, 5): print(i)",
         "student_question": "Почему не выводится 5?", "hint_level": 1,
         "diagnosis": {"issue_key": "off_by_one"}, "knowledge_hypothesis": {},
@@ -64,19 +64,13 @@ def test_real_mcp_fetches_task():
         assert "<p>" not in task.problem
 
 
-def test_real_langgraph_start_and_interrupt(tmp_path):
-    _live_required()
-    pytest.importorskip("langgraph")
-    pytest.importorskip("langchain_openai")
-    if not os.getenv("OPENAI_API_KEY"):
-        pytest.skip("OPENAI_API_KEY is absent")
-    from code_mentor.llm import OpenAIMentor
+def test_real_langgraph_start_and_interrupt(tmp_path, live_mentor):
     from code_mentor.profile import StudentProfileStore
     from code_mentor.service import MentorService
     from code_mentor.tasks import DemoTaskProvider
     from code_mentor.sandbox import DisabledSandbox
     mentor = MentorService(
-        OpenAIMentor(model=os.getenv("OPENAI_MODEL", "gpt-4.1-mini")),
+        live_mentor,
         StudentProfileStore(str(tmp_path / "profile.sqlite")),
         runner=DisabledSandbox(), task_provider=DemoTaskProvider(),
     )

@@ -2,7 +2,7 @@ PYTHON ?= python3
 MCP_PORT ?= 3000
 API_PORT ?= 8000
 
-.PHONY: help install test test-graph demo api graph mcp-up mcp-down mcp-local api-real test-mcp
+.PHONY: help install test test-graph test-e2e demo api graph mcp-up mcp-down mcp-local api-real test-mcp
 
 help:
 	@printf '%s\n' \
@@ -13,6 +13,7 @@ help:
 	  'make api         Serve the web app and mock API on 127.0.0.1:8000' \
 	  'make api-real    Serve the web app with real adapters using .env' \
 	  'make test-mcp    Fetch a real LeetCode task without calling the LLM' \
+	  'make test-e2e    Run live HTTP and service checks with .env (LLM + MCP)' \
 	  'make mcp-up      Build and start LeetCode MCP with Docker Compose' \
 	  'make mcp-down    Stop the LeetCode MCP container' \
 	  'make mcp-local   Run LeetCode MCP via Node.js on the host' \
@@ -38,6 +39,9 @@ api-real:
 
 test-mcp:
 	CODE_MENTOR_RUN_LIVE_TESTS=1 $(PYTHON) -m dotenv -f .env run --no-override -- $(PYTHON) -m pytest -q -rs tests/test_real_services_opt_in.py::test_real_mcp_fetches_task
+
+test-e2e:
+	CODE_MENTOR_RUN_LIVE_TESTS=1 $(PYTHON) -m dotenv -f .env run --no-override -- $(PYTHON) -m pytest -q -rs tests/e2e tests/test_real_services_opt_in.py
 
 mcp-up:
 	docker compose up -d --build leetcode-mcp
