@@ -34,8 +34,11 @@ function splitChatMessage(message) {
     /^@[\w.]+(?:\(|\s*$)/,
     /^[\w.]+(?:\[[^\]\n]*\])?\s*(?:\(|[-+*/%|&^]?=(?!=))/,
   ];
-  const isPythonLine = (line) => !line.trimEnd().endsWith("?") &&
-    statements.some((pattern) => pattern.test(line.trim()));
+  const isPythonLine = (line) => {
+    const text = line.trim();
+    if (text.endsWith("?") || /^O\s*\([^()\n]+\)\s*(?:$|[-–—,:])/.test(text)) return false;
+    return statements.some((pattern) => pattern.test(text));
+  };
   const lines = message.split("\n");
   let first = lines.findIndex(isPythonLine);
   if (first === -1) return { before: message.trim(), code: "", after: "" };

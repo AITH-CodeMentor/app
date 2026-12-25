@@ -188,7 +188,7 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
                     return choice, {**updates, "student_intent": turn["intent"], "student_message": text}
                 profiles.save_tutoring_turn(student, session, start + index, turn)
             reply = turn["answer"]
-            history = [*history[-5:], turn]
+            history = [*history[-5:], {key: value for key, value in turn.items() if key != "fallback_reason"}]
             index += 1
             updates = {"tutoring_turn": start + index, "tutoring_history": history,
                        "student_message": text, "student_intent": turn["intent"],

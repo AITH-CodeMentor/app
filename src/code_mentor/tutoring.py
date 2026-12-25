@@ -12,6 +12,85 @@ from .state import MentorState
 
 
 HINT_COUNTER = re.compile(r"(?:подсказка|уровень подсказки)\s*№?\s*\d|\d\s*из\s*\d\s*подсказ", re.I)
+DEFINITION = re.compile(r"\bчто (?:такое|значит|означает|называется)\s+(.+)", re.I)
+TERM_FIRST = re.compile(r"(.+?)\s*[-–—,:]\s*(?:это что|что это(?: такое)?|что (?:значит|означает))$", re.I)
+BIG_O = re.compile(r"\b[OО]\s*\([^()\n]{1,60}\)", re.I)
+CONCEPT_REFERENCES = {
+    "время выполнения": (
+        "Время выполнения — это время от начала до конца работы программы. "
+        "Для конкретного запуска его можно измерить в секундах. Когда в условии пишут O(…), "
+        "речь о том, как растёт число операций при увеличении размера входных данных."
+    ),
+    "временная сложность": (
+        "Временная сложность описывает, как меняется число операций при росте размера входных данных. "
+        "Например, при линейном росте вдвое больше данных означает примерно вдвое больше работы."
+    ),
+    "O(log n)": (
+        "Здесь n — размер входных данных. O(log n) означает, что число операций растёт не быстрее "
+        "логарифма n с точностью до постоянного множителя. Например, 2³ = 8, а 2⁴ = 16: "
+        "данных вдвое больше, а логарифм по основанию 2 вырос всего на единицу — с 3 до 4. "
+        "Это оценка роста, а не время в секундах."
+    ),
+    "рекурсия": (
+        "Рекурсия — это когда функция вызывает саму себя, прямо или через другие функции. "
+        "Представь матрёшку: внутри каждой куклы находится такая же, но меньше. "
+        "Самая маленькая уже не открывается — это пример условия остановки."
+    ),
+    "словарь": (
+        "Словарь в Python хранит пары «ключ — значение». Например, в телефонной книге "
+        "именем можно обозначить ключ, а номером телефона — соответствующее ему значение."
+    ),
+    "стек": (
+        "Стек — это структура данных, в которой последним добавленный элемент извлекают первым. "
+        "Представь стопку тарелок: последняя положенная тарелка оказывается сверху."
+    ),
+    "массив": (
+        "Массив — упорядоченная последовательность элементов, к каждому из которых можно обратиться "
+        "по его номеру, или индексу. В Python для таких задач часто используют списки."
+    ),
+    "индекс": (
+        "Индекс — номер позиции элемента в последовательности. В Python отсчёт начинается с нуля: "
+        "у первой буквы слова «кот» индекс 0, у второй — 1."
+    ),
+}
+
+
+def _definition_topic(message: str) -> str:
+    text = " ".join(message.split()).strip(" .!?…")
+    if BIG_O.fullmatch(text):
+        return text
+    match = DEFINITION.search(text) or TERM_FIRST.fullmatch(text)
+    if not match:
+        return ""
+    topic = match[1].strip(' «»"`')
+    notation = BIG_O.search(topic)
+    if notation:
+        return notation[0]
+    if len(topic) > 120 or topic.casefold() in {"это", "твой ответ", "твоя подсказка"}:
+        return ""
+    return topic
+
+
+def _concept_reference(topic: str) -> str:
+    key = topic.casefold().strip().removesuffix(" в python")
+    if re.fullmatch(r"[oо]\s*\(\s*log\s*n\s*\)", key):
+        key = "O(log n)"
+    return CONCEPT_REFERENCES.get(key, "")
+
+
+def _repeated_answer(candidate: str, context: dict) -> bool:
+    def normalize(text: str) -> str:
+        return " ".join(text.casefold().split()).rstrip(".!?…")
+
+    previous = [context["last_reply"], *(turn["answer"] for turn in context["history"])]
+    return normalize(candidate) in {normalize(text) for text in previous}
+
+
+def _incomplete_definition(candidate: str, context: dict) -> bool:
+    if candidate.endswith("?") and not re.search(r"[.!]\s", candidate):
+        return True
+    examples = set(re.findall(r"\b\d+\b", context["reference"]))
+    return not examples.issubset(re.findall(r"\b\d+\b", candidate))
 
 
 def reviewed_text(
@@ -29,7 +108,16 @@ def reviewed_text(
         except Exception as exc:
             return "", checks, f"Проверка LLM недоступна: {type(exc).__name__}"
         checks.append({"attempt": attempt, "leaks_solution": leak, "follows_hint_level": follows})
-        if not leak and follows:
+        dialogue = base.get("mode") == "tutoring"
+        if leak:
+            reason = "solution_leak"
+        elif not follows:
+            reason = "review_rejected"
+        elif dialogue and _repeated_answer(candidate, base):
+            reason = "repeated_answer"
+        elif base.get("intent") == "ask_concept" and _incomplete_definition(candidate, base):
+            reason = "missing_definition"
+        else:
             return candidate, checks, ""
         if attempt == 1:
             try:
@@ -38,15 +126,21 @@ def reviewed_text(
                         **base,
                         "rejected_hint": candidate,
                         "review_feedback": verdict.reason[:500],
-                        "revision_guidance": verdict.revision_guidance[:500],
+                        "revision_guidance": {
+                            "repeated_answer": "Объясни другими словами на новом примере.",
+                            "missing_definition": "Дай определение и сохрани числовой пример из справки.",
+                        }.get(reason, verdict.revision_guidance[:500]),
                     }
                 )
             except Exception as exc:
                 return "", checks, f"Перегенерация не удалась: {type(exc).__name__}"
-    return "", checks, "Ответ отклонён проверяющей LLM"
+    return "", checks, reason
 
 
 def _intent(llm: MentorLLM, context: dict) -> StudentIntent:
+    topic = _definition_topic(context["message"])
+    if topic:
+        return StudentIntent(intent="ask_concept", confidence="high", confusion_topic=topic)
     text = " ".join(context["message"].casefold().replace("ё", "е").split()).strip(" .!?…")
     phrases = {
         "confusion": {"не понимаю", "я не понимаю", "не понял", "не поняла", "непонятно", "не ясно"},
@@ -104,7 +198,11 @@ def _looks_like_python(text: str) -> bool:
     return any(not isinstance(node, ast.Expr) or isinstance(node.value, ast.Call) for node in body)
 
 
-def _clarifying_question(context: dict) -> str:
+def _fallback_reply(context: dict) -> str:
+    if context.get("intent") == "ask_concept":
+        if context["reference"] and not _repeated_answer(context["reference"], context):
+            return context["reference"]
+        return "Не удалось проверить объяснение термина. Можешь привести фразу, в которой он встретился?"
     if not context["problem"]:
         return "Пришли условие задачи или опиши его своими словами. Какой фрагмент вызывает вопрос?"
     if (
@@ -121,21 +219,31 @@ def _clarifying_question(context: dict) -> str:
             "Что именно в моём ответе осталось непонятным? Можешь указать слово или фразу?",
             "Давай разберём на примере. Какого результата ты ожидал и что получилось вместо этого?",
         )
-    return questions[1] if context["last_reply"] == questions[0] else questions[0]
+    if context["last_reply"] == questions[0]:
+        return questions[1]
+    if context["last_reply"] == questions[1]:
+        return (
+            "Попробуем иначе. Расскажи своими словами, как ты сейчас понимаешь задачу, и разберём это вместе."
+        )
+    return questions[0]
 
 
-def _explain(llm: MentorLLM, context: dict) -> str:
-    fallback = _clarifying_question(context)
-    if context["intent"] in {"unknown", "confusion"} or (
+def _explain(llm: MentorLLM, context: dict) -> dict[str, str]:
+    fallback = _fallback_reply(context)
+    if context["intent"] == "unknown":
+        return {"answer": fallback, "fallback_reason": "intent_unknown"}
+    if context["intent"] == "confusion" or (
         context["intent"] == "clarify_problem" and not context["problem"]
     ):
-        return fallback
+        return {"answer": fallback}
     try:
         candidate = llm.tutoring_reply(context).answer
-    except Exception:
-        return fallback
-    approved, _, _ = reviewed_text(llm, context, candidate, lambda data: llm.tutoring_reply(data).answer)
-    return approved if approved and approved != context["last_reply"] else fallback
+    except Exception as exc:
+        return {"answer": fallback, "fallback_reason": f"generation_error:{type(exc).__name__}"}
+    approved, _, reason = reviewed_text(llm, context, candidate, lambda data: llm.tutoring_reply(data).answer)
+    if approved:
+        return {"answer": approved}
+    return {"answer": fallback, "fallback_reason": reason}
 
 
 def resolve_message(
@@ -159,6 +267,8 @@ def resolve_message(
     decision = _intent(llm, context)
     intent = decision.intent
     turn = {"message": message, "intent": intent, "confusion_topic": decision.confusion_topic[:120]}
+    if intent == "ask_concept":
+        context["reference"] = _concept_reference(turn["confusion_topic"])
     if intent == "submit_code" and len(message) <= MAX_CODE_LENGTH and _looks_like_python(message):
         return {"action": "new_attempt", "code": message}, turn
     if stage == "student_action":
@@ -182,4 +292,4 @@ def resolve_message(
             return {"problem": message}, turn
         if stage == "clarification" and code and problem:
             return {"extra_context": message}, turn
-    return None, {**turn, "answer": _explain(llm, {**context, "intent": intent})}
+    return None, {**turn, **_explain(llm, {**context, **turn})}

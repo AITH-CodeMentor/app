@@ -164,3 +164,76 @@ def test_hidden_hint_number_even_if_model_includes_it_and_judge_approves(monkeyp
     with TestClient(app) as client:
         result = start(client, problem="Вывести 1", code="print(0)")
         assert result["hint"] and "из 3" not in result["hint"]
+
+
+def test_named_terms_take_precedence_over_previous_hint_and_confusion(monkeypatch):
+    monkeypatch.setattr(
+        DemoMentor,
+        "interpret_student_message",
+        lambda self, payload: StudentIntent(intent="clarify_hint", confidence="high", confusion_topic=""),
+    )
+    with TestClient(app) as client:
+        start(client, problem="Найди позицию вставки в отсортированный массив за O(log n).", code="print(0)")
+        first = prompt(send(client, "не понимаю"))["message"]
+        runtime = send(client, "что такое время выполнения?")
+        logarithm = send(client, "нет, в задаче указано, что время выполнения O(log n) - что это?")
+        assert "секунд" in prompt(runtime)["message"]
+        assert "логарифм" in prompt(logarithm)["message"]
+        for result in (runtime, logarithm):
+            assert prompt(result)["stage"] == "student_action"
+            assert prompt(result)["message"] != first
+            assert result["hints_given"] == 1 and not result["full_solution"]
+        turns = app.state.mentor.profiles.tutoring_turns("student", "chat", 1)
+        assert [(turn["intent"], turn["confusion_topic"]) for turn in turns] == [
+            ("ask_concept", "время выполнения"),
+            ("ask_concept", "O(log n)"),
+        ]
+        assert not client.get("/students/student/profile").json()["events"]
+
+
+def test_old_clarification_is_rewritten_and_reviewed_before_answering_term(monkeypatch):
+    with TestClient(app) as client:
+        start(client, problem="Вывести 1", code="print(0)")
+        old = prompt(send(client, "Не понимаю"))["message"]
+        send(client, "Всё ещё не понимаю")
+        definition = "Рекурсия — это обращение функции к самой себе."
+        reviewed = []
+
+        def explain(self, payload):
+            assert payload["intent"] == "ask_concept"
+            return KnowledgeChatOutput(answer=definition if "revision_guidance" in payload else old)
+
+        def review(self, payload):
+            reviewed.append(payload["candidate_hint"])
+            return HintReviewOutput(
+                leaks_solution=False, follows_hint_level=True, reason="", revision_guidance=""
+            )
+
+        monkeypatch.setattr(DemoMentor, "tutoring_reply", explain)
+        monkeypatch.setattr(DemoMentor, "review_hint", review)
+        assert prompt(send(client, "Рекурсия — что это?"))["message"] == definition
+        assert reviewed == [old, definition]
+
+
+def test_definition_review_failure_uses_safe_reference_and_keeps_reason_internal(monkeypatch):
+    with TestClient(app) as client:
+        start(client, mode="practice", topic="поиск")
+
+        def unavailable(self, payload):
+            raise RuntimeError("private judge details")
+
+        monkeypatch.setattr(DemoMentor, "review_hint", unavailable)
+        monkeypatch.setattr(
+            DemoMentor, "tutoring_reply", lambda self, payload: KnowledgeChatOutput(answer="secret patch")
+        )
+        result = send(client, "Что означает O(log n)?")
+        assert "логарифм" in prompt(result)["message"]
+        assert result["hints_given"] == 0
+        mentor = app.state.mentor
+        stored = mentor.profiles.tutoring_turns("student", "chat", 0)
+        assert "RuntimeError" in stored[0]["fallback_reason"]
+        assert "fallback_reason" not in str(result)
+        assert "secret patch" not in str(stored) and "private judge details" not in str(stored)
+        send(client, "", code="print(0)")
+        state = mentor.graph.get_state(mentor.config("chat")).values
+        assert "fallback_reason" not in state["tutoring_history"][0]
