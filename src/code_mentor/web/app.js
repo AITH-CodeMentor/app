@@ -1,4 +1,4 @@
-import { chatAnswer, controls, fields, mentorMessages, studentMessage, topics } from "./workflow.js?v=shared-chat";
+import { chatAnswer, controls, fields, mentorMessages, studentMessage, topics } from "./workflow.js?v=tutoring";
 
 const $ = (selector) => document.querySelector(selector);
 const element = (tag, text, className) => {
@@ -302,7 +302,7 @@ function openChat(chat) {
 }
 
 function makeChat(topic, initial) {
-  const title = topic || initial.problem?.trim().replace(/\s+/g, " ").slice(0, 55) || "Своя задача";
+  const title = topic || (initial.problem || initial.text)?.trim().replace(/\s+/g, " ").slice(0, 55) || "Своя задача";
   const chat = { id: newId(), title, topic, initial, updated: Date.now(), messages: [] };
   save(chat);
   openChat(chat);
@@ -313,7 +313,8 @@ function renderThread(messages) {
   thread.replaceChildren();
   for (const message of messages) {
     const row = element("div", "", message.mine ? "turn mine" : "turn");
-    const bubble = element("div", message.text, "bubble");
+    const text = message.mine ? message.text : message.text.replace(/^Подсказка \d+ из \d+\n\n/, "");
+    const bubble = element("div", text, "bubble");
     if (message.filename) bubble.append(element("div", message.filename, "filename"));
     if (message.code) bubble.append(element("pre", message.code));
     row.append(element("div", message.mine ? "Ты" : "CodeMentor", "speaker"), bubble);
@@ -388,7 +389,7 @@ function renderComposer(chat, prompt, placeholder) {
   const input = form.querySelector("textarea");
   const discussion = prompt.type === "knowledge_dialogue";
   if (discussion) {
-    input.maxLength = fields.text.limit;
+    input.maxLength = fields.discussion.limit;
     form.querySelector(".file-picker").hidden = true;
   }
   input.placeholder = placeholder;
@@ -514,9 +515,14 @@ async function send(chat, answer, label, filename, messageText) {
       chat.pending = true;
       chat.version = newId();
       save(chat);
-      const result = answer
-        ? await request(`sessions/${encodeURIComponent(sessionId)}/resume`, { method: "POST", body: { answer } })
-        : await request("sessions", {
+      const resume = (answer) => request(`sessions/${encodeURIComponent(sessionId)}/resume`, {
+        method: "POST", body: { answer },
+      });
+      let result;
+      if (answer) {
+        result = await resume(answer);
+      } else {
+        result = await request("sessions", {
           method: "POST",
           body: {
             session_id: sessionId,
@@ -528,14 +534,18 @@ async function send(chat, answer, label, filename, messageText) {
             question: chat.initial.question || "",
           },
         });
+        if (chat.initial.action === "message" && result.waiting_for[0]?.value.type === "student_case") {
+          result = await resume({ action: "message", text: chat.initial.text });
+        }
+      }
       if (!currentChat(chat.id)) return;
       if (result.session_id !== sessionId || !Array.isArray(result.waiting_for)) {
         throw new Error("Unexpected session response");
       }
       if (outgoing) chat.messages.push(outgoing);
       chat.messages.push(...mentorMessages(chat.result, result));
-      const { session_id, status, waiting_for, hints_given, full_solution } = result;
-      chat.result = { session_id, status, waiting_for, hints_given, full_solution };
+      const { session_id, status, waiting_for, full_solution } = result;
+      chat.result = { session_id, status, waiting_for, full_solution };
       delete chat.sessionId;
       chat.initial = {};
       if (answer && !label) {

@@ -8,8 +8,8 @@ export const fields = {
   problem: { label: "Условие задачи", limit: 15000 },
   code: { label: "Код Python", limit: 20000 },
   question: { label: "Вопрос к решению", limit: 20000 },
-  extra_context: { label: "Уточнение", limit: 10000 },
-  text: { label: "Сообщение", limit: 10000 },
+  text: { label: "Сообщение", limit: 20000 },
+  discussion: { label: "Обсуждение знаний", limit: 10000 },
 };
 
 const choice = (label, value) => ({ label, answer: { choice: value } });
@@ -34,7 +34,8 @@ function splitChatMessage(message) {
     /^@[\w.]+(?:\(|\s*$)/,
     /^[\w.]+(?:\[[^\]\n]*\])?\s*(?:\(|[-+*/%|&^]?=(?!=))/,
   ];
-  const isPythonLine = (line) => statements.some((pattern) => pattern.test(line.trim()));
+  const isPythonLine = (line) => !line.trimEnd().endsWith("?") &&
+    statements.some((pattern) => pattern.test(line.trim()));
   const lines = message.split("\n");
   let first = lines.findIndex(isPythonLine);
   if (first === -1) return { before: message.trim(), code: "", after: "" };
@@ -53,34 +54,6 @@ function splitChatMessage(message) {
   };
 }
 
-function reviewAnswer(prompt, code, prose) {
-  const text = prose.toLowerCase().replaceAll("ё", "е")
-    .replace(/[,.!?…]/g, " ").replace(/(?<!\p{L})пожалуйста(?!\p{L})/gu, " ")
-    .replace(/\s+/g, " ").trim();
-  const solution = /^(?:(?:покажи(?:те)?|дай(?:те)?|можно)\s+)?(?:полн(?:ый|ое)\s+)?(?:разбор|решение)$/.test(text) ||
-    /^(?:show (?:me )?(?:the )?)?(?:full )?solution$/.test(text);
-  const hint = /^(?:(?:дай(?:те)?|можно|хочу|нужна|покажи(?:те)?)\s+)?(?:(?:еще|одн[ау]|следующ(?:ая|ую)|нов(?:ая|ую))\s+){0,3}подсказк[ауи]$/.test(text) ||
-    /^подскажи(?:те)?(?:\s.+)?$|^(?:give me (?:a |another )?|another |next )?hint(?: please)?$/.test(text);
-  const finish = /^(?:(?:давай(?:те)?|(?:я\s+)?хочу|можно)\s+)?(?:заверш(?:ить|им|ай|аем)|законч(?:ить|им|и)|стоп)(?:\s+(?:разбор|сессию|чат|на этом))?$/.test(text) ||
-    /^(?:спасибо\s+)?(?:на этом\s+)?все(?:\s+спасибо)?$|^(?:finish|stop)(?: (?:the )?(?:review|session))?$/.test(text);
-  const attempt = /^(?:новая попытка|попробую еще раз|(?:хочу|давай(?:те)?)\s+попроб(?:овать|уем) еще раз|new attempt|try again)$/.test(text);
-  let action;
-  if (code || attempt) action = "new_attempt";
-  else if (finish) action = "finish";
-  else if (solution || hint) action = "request_hint";
-
-  if (!prompt.actions.includes(action)) {
-    return { error: "Пришли новую версию кода, напиши «Дай подсказку» или «Завершить разбор»." };
-  }
-  if (action === "request_hint" && hint && prompt.hint_level >= 3) {
-    return { error: "Все три подсказки уже показаны. Напиши «Покажи разбор», чтобы увидеть полное решение." };
-  }
-  if (code.length > fields.code.limit) {
-    return { error: `${fields.code.label}: не больше ${fields.code.limit} символов.` };
-  }
-  return { answer: code ? { action, code } : { action } };
-}
-
 export function chatAnswer(prompt, message, attachment = "") {
   if (prompt?.type === "knowledge_dialogue") {
     return { answer: { action: "message", text: message.trim() } };
@@ -89,32 +62,21 @@ export function chatAnswer(prompt, message, attachment = "") {
     ? { before: message.trim(), code: attachment, after: "" }
     : splitChatMessage(message.replace(/\r\n?/g, "\n"));
   const prose = [before, after].filter(Boolean).join("\n\n");
-  if (prompt?.type === "student_action") return reviewAnswer(prompt, code, prose);
-  const instruction = prompt?.message || "";
-  const codeStep = ["new_attempt", "solve_generated_task"].includes(prompt?.type) ||
-    instruction.startsWith("Пришли свою попытку решения") || instruction.startsWith("Код слишком длинный");
-  const problemStep = !prompt || prompt.type === "student_case" ||
-    instruction.startsWith("Пришли условие задачи") || instruction.startsWith("Условие слишком длинное");
+  if (!code && !prose) return { error: "Напиши сообщение или прикрепи файл." };
+  const firstSubmission = code && (!prompt || (prompt.stage || prompt.type) === "student_case");
   const answer = {};
   if (code) answer.code = code;
-  if (prose) {
-    if (!answer.code && codeStep) {
-      answer.code = message;
-    } else if (problemStep) {
-      answer.problem = before || after;
-      if (before && after) answer.question = after;
-    } else if (codeStep) {
-      answer.question = prose;
-    } else {
-      answer.extra_context = prose;
-    }
+  if (firstSubmission) {
+    if (prose) answer.problem = before || after;
+    if (before && after) answer.question = after;
+  } else {
+    answer.text = prose;
   }
   for (const [name, value] of Object.entries(answer)) {
-    const { label, limit } = fields[name];
+    const { label, limit } = !prompt && name === "text" ? fields.problem : fields[name];
     if (value.length > limit) return { error: `${label}: не больше ${limit} символов.` };
   }
-  if (codeStep && !answer.code) return { error: "Вставь код Python или прикрепи файл." };
-  if (!Object.keys(answer).length) return { error: "Напиши сообщение или прикрепи файл." };
+  if (!firstSubmission) answer.action = "message";
   return { answer };
 }
 
@@ -126,16 +88,11 @@ export function controls(result) {
     case "student_case":
       return { composer: "Опиши задачу, задай вопрос или вставь код…" };
     case "clarification":
-      return { composer: "Ответь на вопрос CodeMentor…" };
     case "solve_generated_task":
     case "new_attempt":
-      return { composer: "Вставь код Python или прикрепи файл. Можно добавить вопрос…" };
     case "student_action":
-      return {
-        composer: prompt.hint_level >= 3
-          ? "Пришли новую попытку, попроси показать разбор или заверши чат…"
-          : "Пришли новую попытку, попроси подсказку или заверши разбор…",
-      };
+    case "tutoring_reply":
+      return { composer: "Напиши ответ, задай вопрос или пришли код…" };
     case "free_dialogue_choice":
       return { actions: [choice("Обсудить", "yes"), choice("Не сейчас", "no")] };
     case "knowledge_dialogue":
@@ -171,7 +128,7 @@ export function mentorMessages(previous, result) {
     messages.push({ text: prompt.problem || result.generated_task });
   }
   if (prompt?.type === "student_action" && result.hint) {
-    messages.push({ text: `Подсказка ${result.hint_level} из 3\n\n${result.hint}` });
+    messages.push({ text: result.hint });
   }
   const instruction = prompt?.type === "student_case"
     ? "С какой задачей помочь? Расскажи своими словами. Код можно вставить в сообщение или прикрепить файлом."
