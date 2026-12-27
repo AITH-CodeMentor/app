@@ -1,0 +1,439 @@
+{
+  "info": {
+    "trace_id": "tr-a07507aae7d06ec7cb2968bfa310cca3",
+    "trace_location": {
+      "type": "MLFLOW_EXPERIMENT",
+      "mlflow_experiment": {
+        "experiment_id": "2"
+      }
+    },
+    "request_time": "2026-12-27T10:36:51.060Z",
+    "state": "OK",
+    "trace_metadata": {
+      "mlflow.trace.sizeBytes": "32005",
+      "mlflow.trace.tokenUsage": "{\"input_tokens\": 8723, \"output_tokens\": 271, \"total_tokens\": 8994}",
+      "mlflow.trace.session": "e463a0b20d414c53ab0352f9ccd63d75",
+      "mlflow.traceInputs": "{\"text\": \"Если `b` присвоить совсем новый список, я думаю, что `a` всё равно останется с прежним списком: новое присваивание затронет только имя `b`.\"}",
+      "mlflow.trace_schema.version": "3",
+      "mlflow.trace.user": "4a278c6d14cc4bb5a2231f52b4573d14",
+      "mlflow.trace.sizeStats": "{\"total_size_bytes\": 32005, \"num_spans\": 17, \"max\": 7684, \"p25\": 715, \"p50\": 757, \"p75\": 1878}",
+      "mlflow.source.name": "evals/synthetic/__main__.py",
+      "mlflow.trace.cost": "{\"input_cost\": 0.017446, \"output_cost\": 0.00271, \"total_cost\": 0.020156}",
+      "mlflow.source.type": "LOCAL",
+      "mlflow.trace.infoFinalized": "true",
+      "mlflow.traceOutputs": "\"Да, верно. Присваивание нового списка меняет только то, на какой список указывает `b`. Имя `a` по-прежнему указывает на прежний список.\""
+    },
+    "tags": {
+      "retry": "false",
+      "eval.turn": "2",
+      "eval.lesson": "1",
+      "eval.run": "intent-benchmark",
+      "source": "synthetic",
+      "mlflow.trace.spansLocation": "TRACKING_STORE",
+      "eval.case": "S13-confident-01",
+      "eval.story": "S13",
+      "profile.events_added": "1",
+      "turn_id": "2",
+      "mlflow.traceName": "mentor.chat",
+      "mode": "chat",
+      "profile.changed": "true",
+      "mlflow.artifactLocation": "mlflow-artifacts:/2/traces/tr-a07507aae7d06ec7cb2968bfa310cca3/artifacts",
+      "profile.progress_changed": "true"
+    },
+    "request_preview": "Если `b` присвоить совсем новый список, я думаю, что `a` всё равно останется с прежним списком: новое присваивание затронет только имя `b`.",
+    "response_preview": "Да, верно. Присваивание нового списка меняет только то, на какой список указывает `b`. Имя `a` по-прежнему указывает на прежний список.",
+    "execution_duration_ms": 11577
+  },
+  "data": {
+    "spans": [
+      {
+        "trace_id": "oHUHqufQbsfLKWi/oxDMow==",
+        "span_id": "9R167HcixiA=",
+        "parent_span_id": null,
+        "name": "mentor.chat",
+        "kind": "SPAN_KIND_INTERNAL",
+        "start_time_unix_nano": 1798367811060283000,
+        "end_time_unix_nano": 1798367822637821000,
+        "events": [],
+        "status": {
+          "code": "STATUS_CODE_OK",
+          "message": ""
+        },
+        "attributes": {
+          "mlflow.traceRequestId": "\"tr-a07507aae7d06ec7cb2968bfa310cca3\"",
+          "mlflow.spanType": "\"AGENT\"",
+          "mlflow.spanInputs": "{\"text\": \"Если `b` присвоить совсем новый список, я думаю, что `a` всё равно останется с прежним списком: новое присваивание затронет только имя `b`.\"}",
+          "mlflow.spanOutputs": "\"Да, верно. Присваивание нового списка меняет только то, на какой список указывает `b`. Имя `a` по-прежнему указывает на прежний список.\"",
+          "stage": "\"\"",
+          "hints": "0",
+          "mlflow.spanLogLevel": "20"
+        },
+        "links": []
+      },
+      {
+        "trace_id": "oHUHqufQbsfLKWi/oxDMow==",
+        "span_id": "viN38FUQQMI=",
+        "parent_span_id": "9R167HcixiA=",
+        "name": "classify_intent",
+        "kind": "SPAN_KIND_INTERNAL",
+        "start_time_unix_nano": 1798367811066733000,
+        "end_time_unix_nano": 1798367814003675000,
+        "events": [],
+        "status": {
+          "code": "STATUS_CODE_OK",
+          "message": ""
+        },
+        "attributes": {
+          "mlflow.traceRequestId": "\"tr-a07507aae7d06ec7cb2968bfa310cca3\"",
+          "mlflow.spanType": "\"CHAIN\"",
+          "mlflow.spanInputs": "{\"turn_id\": \"2\"}",
+          "mlflow.spanOutputs": "{\"classification\": {\"intents\": [\"answer_question\", \"propose_idea\"], \"restrictions\": [], \"code_role\": \"none\", \"has_learning_evidence\": true, \"needs_clarification\": false, \"confusion_topic\": null}}",
+          "mlflow.spanLogLevel": "10"
+        },
+        "links": []
+      },
+      {
+        "trace_id": "oHUHqufQbsfLKWi/oxDMow==",
+        "span_id": "uDrSgMEBhJM=",
+        "parent_span_id": "viN38FUQQMI=",
+        "name": "gpt-6.2-sol",
+        "kind": "SPAN_KIND_INTERNAL",
+        "start_time_unix_nano": 1798367811167818000,
+        "end_time_unix_nano": 1798367814002113000,
+        "events": [],
+        "status": {
+          "code": "STATUS_CODE_OK",
+          "message": ""
+        },
+        "attributes": {
+          "mlflow.traceRequestId": "\"tr-a07507aae7d06ec7cb2968bfa310cca3\"",
+          "mlflow.spanType": "\"LLM\"",
+          "mlflow.spanInputs": "{\"messages_count\": 2}",
+          "mlflow.llm.model": "\"gpt-6.2-sol\"",
+          "mlflow.chat.tokenUsage": "{\"input_tokens\": 1375, \"output_tokens\": 72, \"total_tokens\": 1447}",
+          "mlflow.spanOutputs": "{\"tools\": [], \"text_chars\": 215}",
+          "mlflow.spanLogLevel": "20",
+          "mlflow.llm.cost": "{\"input_cost\": 0.00275, \"output_cost\": 0.00072, \"total_cost\": 0.00347}"
+        },
+        "links": []
+      },
+      {
+        "trace_id": "oHUHqufQbsfLKWi/oxDMow==",
+        "span_id": "AmSg+7awT8o=",
+        "parent_span_id": "9R167HcixiA=",
+        "name": "compact",
+        "kind": "SPAN_KIND_INTERNAL",
+        "start_time_unix_nano": 1798367814004701000,
+        "end_time_unix_nano": 1798367814005793000,
+        "events": [],
+        "status": {
+          "code": "STATUS_CODE_OK",
+          "message": ""
+        },
+        "attributes": {
+          "mlflow.traceRequestId": "\"tr-a07507aae7d06ec7cb2968bfa310cca3\"",
+          "mlflow.spanType": "\"CHAIN\"",
+          "mlflow.spanInputs": "{\"turns\": 1}",
+          "mlflow.spanOutputs": "{}",
+          "mlflow.spanLogLevel": "10"
+        },
+        "links": []
+      },
+      {
+        "trace_id": "oHUHqufQbsfLKWi/oxDMow==",
+        "span_id": "gP1jhhzM52s=",
+        "parent_span_id": "9R167HcixiA=",
+        "name": "model",
+        "kind": "SPAN_KIND_INTERNAL",
+        "start_time_unix_nano": 1798367814007726000,
+        "end_time_unix_nano": 1798367816386044000,
+        "events": [],
+        "status": {
+          "code": "STATUS_CODE_OK",
+          "message": ""
+        },
+        "attributes": {
+          "mlflow.traceRequestId": "\"tr-a07507aae7d06ec7cb2968bfa310cca3\"",
+          "mlflow.spanType": "\"CHAIN\"",
+          "mlflow.spanInputs": "{\"text\": \"Если `b` присвоить совсем новый список, я думаю, что `a` всё равно останется с прежним списком: новое присваивание затронет только имя `b`.\"}",
+          "mlflow.spanOutputs": "{\"tool_call\": {\"id\": \"call_8c33c00112284822926d579650ac110c\", \"name\": \"grade_user_topic\", \"args\": {\"topic\": \"Перепривязка имени списка\"}}}",
+          "mlflow.spanLogLevel": "10"
+        },
+        "links": []
+      },
+      {
+        "trace_id": "oHUHqufQbsfLKWi/oxDMow==",
+        "span_id": "UMAfN9Pzx9Y=",
+        "parent_span_id": "gP1jhhzM52s=",
+        "name": "gpt-6.2-sol",
+        "kind": "SPAN_KIND_INTERNAL",
+        "start_time_unix_nano": 1798367814012336000,
+        "end_time_unix_nano": 1798367816384947000,
+        "events": [],
+        "status": {
+          "code": "STATUS_CODE_OK",
+          "message": ""
+        },
+        "attributes": {
+          "mlflow.traceRequestId": "\"tr-a07507aae7d06ec7cb2968bfa310cca3\"",
+          "mlflow.spanType": "\"LLM\"",
+          "mlflow.spanInputs": "{\"messages_count\": 5}",
+          "mlflow.llm.model": "\"gpt-6.2-sol\"",
+          "mlflow.chat.tokenUsage": "{\"input_tokens\": 3097, \"output_tokens\": 25, \"total_tokens\": 3122}",
+          "mlflow.spanOutputs": "{\"tools\": [\"grade_user_topic\"], \"text_chars\": 0}",
+          "mlflow.spanLogLevel": "20",
+          "mlflow.llm.cost": "{\"input_cost\": 0.006194, \"output_cost\": 0.00025, \"total_cost\": 0.006444}"
+        },
+        "links": []
+      },
+      {
+        "trace_id": "oHUHqufQbsfLKWi/oxDMow==",
+        "span_id": "5Eefe3u7dyw=",
+        "parent_span_id": "9R167HcixiA=",
+        "name": "grade_user_topic",
+        "kind": "SPAN_KIND_INTERNAL",
+        "start_time_unix_nano": 1798367816387392000,
+        "end_time_unix_nano": 1798367820373992000,
+        "events": [],
+        "status": {
+          "code": "STATUS_CODE_OK",
+          "message": ""
+        },
+        "attributes": {
+          "mlflow.traceRequestId": "\"tr-a07507aae7d06ec7cb2968bfa310cca3\"",
+          "mlflow.spanType": "\"TOOL\"",
+          "mlflow.spanInputs": "{\"topic\": \"Перепривязка имени списка\"}",
+          "tool_call_id": "\"call_8c33c00112284822926d579650ac110c\"",
+          "mlflow.spanOutputs": "{\"result\": \"demonstrated\", \"concept\": \"list_assignment_vs_copy\", \"quote\": \"новое присваивание затронет только имя `b`.\", \"evidence\": \"Ученик отличает перепривязку имени от изменения списка: объясняет, что присваивание нового списка второму имени не меняет список, на который указывает первое.\", \"next_question\": \"Если два имени указывают на один список, что будет видно через первое имя, если через второе сначала изменить элемент, а затем присвоить ему новый список?\"}",
+          "mlflow.spanLogLevel": "20"
+        },
+        "links": []
+      },
+      {
+        "trace_id": "oHUHqufQbsfLKWi/oxDMow==",
+        "span_id": "HHovzqI3C20=",
+        "parent_span_id": "5Eefe3u7dyw=",
+        "name": "subflow.grade_user_topic",
+        "kind": "SPAN_KIND_INTERNAL",
+        "start_time_unix_nano": 1798367816387879000,
+        "end_time_unix_nano": 1798367820373501000,
+        "events": [],
+        "status": {
+          "code": "STATUS_CODE_OK",
+          "message": ""
+        },
+        "attributes": {
+          "mlflow.traceRequestId": "\"tr-a07507aae7d06ec7cb2968bfa310cca3\"",
+          "mlflow.spanType": "\"CHAIN\"",
+          "mlflow.spanInputs": "{\"topic\": \"Перепривязка имени списка\"}",
+          "mlflow.spanOutputs": "{\"result\": {\"result\": \"demonstrated\", \"concept\": \"list_assignment_vs_copy\", \"quote\": \"новое присваивание затронет только имя `b`.\", \"evidence\": \"Ученик отличает перепривязку имени от изменения списка: объясняет, что присваивание нового списка второму имени не меняет список, на который указывает первое.\", \"next_question\": \"Если два имени указывают на один список, что будет видно через первое имя, если через второе сначала изменить элемент, а затем присвоить ему новый список?\"}, \"profile_events\": 1}",
+          "mlflow.spanLogLevel": "10"
+        },
+        "links": []
+      },
+      {
+        "trace_id": "oHUHqufQbsfLKWi/oxDMow==",
+        "span_id": "97PWAdGW/CM=",
+        "parent_span_id": "HHovzqI3C20=",
+        "name": "load_profile",
+        "kind": "SPAN_KIND_INTERNAL",
+        "start_time_unix_nano": 1798367816388951000,
+        "end_time_unix_nano": 1798367816392466000,
+        "events": [],
+        "status": {
+          "code": "STATUS_CODE_OK",
+          "message": ""
+        },
+        "attributes": {
+          "mlflow.traceRequestId": "\"tr-a07507aae7d06ec7cb2968bfa310cca3\"",
+          "mlflow.spanType": "\"CHAIN\"",
+          "mlflow.spanInputs": "{}",
+          "mlflow.spanOutputs": "{\"profile_events\": 1}",
+          "mlflow.spanLogLevel": "10"
+        },
+        "links": []
+      },
+      {
+        "trace_id": "oHUHqufQbsfLKWi/oxDMow==",
+        "span_id": "RVBBWxkFNcQ=",
+        "parent_span_id": "HHovzqI3C20=",
+        "name": "collect_answer",
+        "kind": "SPAN_KIND_INTERNAL",
+        "start_time_unix_nano": 1798367816393113000,
+        "end_time_unix_nano": 1798367816393886000,
+        "events": [],
+        "status": {
+          "code": "STATUS_CODE_OK",
+          "message": ""
+        },
+        "attributes": {
+          "mlflow.traceRequestId": "\"tr-a07507aae7d06ec7cb2968bfa310cca3\"",
+          "mlflow.spanType": "\"CHAIN\"",
+          "mlflow.spanInputs": "{}",
+          "mlflow.spanOutputs": "{}",
+          "mlflow.spanLogLevel": "10"
+        },
+        "links": []
+      },
+      {
+        "trace_id": "oHUHqufQbsfLKWi/oxDMow==",
+        "span_id": "GyBBDybKC/I=",
+        "parent_span_id": "HHovzqI3C20=",
+        "name": "assess_answer",
+        "kind": "SPAN_KIND_INTERNAL",
+        "start_time_unix_nano": 1798367816395081000,
+        "end_time_unix_nano": 1798367820373028000,
+        "events": [],
+        "status": {
+          "code": "STATUS_CODE_OK",
+          "message": ""
+        },
+        "attributes": {
+          "mlflow.traceRequestId": "\"tr-a07507aae7d06ec7cb2968bfa310cca3\"",
+          "mlflow.spanType": "\"CHAIN\"",
+          "mlflow.spanInputs": "{}",
+          "mlflow.spanOutputs": "{\"result\": {\"result\": \"demonstrated\", \"concept\": \"list_assignment_vs_copy\", \"quote\": \"новое присваивание затронет только имя `b`.\", \"evidence\": \"Ученик отличает перепривязку имени от изменения списка: объясняет, что присваивание нового списка второму имени не меняет список, на который указывает первое.\", \"next_question\": \"Если два имени указывают на один список, что будет видно через первое имя, если через второе сначала изменить элемент, а затем присвоить ему новый список?\"}}",
+          "mlflow.spanLogLevel": "10"
+        },
+        "links": []
+      },
+      {
+        "trace_id": "oHUHqufQbsfLKWi/oxDMow==",
+        "span_id": "/OIMvUhGdDY=",
+        "parent_span_id": "GyBBDybKC/I=",
+        "name": "gpt-6.2-sol",
+        "kind": "SPAN_KIND_INTERNAL",
+        "start_time_unix_nano": 1798367816396696000,
+        "end_time_unix_nano": 1798367820372442000,
+        "events": [],
+        "status": {
+          "code": "STATUS_CODE_OK",
+          "message": ""
+        },
+        "attributes": {
+          "mlflow.traceRequestId": "\"tr-a07507aae7d06ec7cb2968bfa310cca3\"",
+          "mlflow.spanType": "\"LLM\"",
+          "mlflow.spanInputs": "{\"messages_count\": 2}",
+          "mlflow.llm.model": "\"gpt-6.2-sol\"",
+          "mlflow.chat.tokenUsage": "{\"input_tokens\": 1079, \"output_tokens\": 130, \"total_tokens\": 1209}",
+          "mlflow.spanOutputs": "{\"tools\": [], \"text_chars\": 481}",
+          "mlflow.spanLogLevel": "20",
+          "mlflow.llm.cost": "{\"input_cost\": 0.0021579999999999998, \"output_cost\": 0.0013000000000000002, \"total_cost\": 0.003458}"
+        },
+        "links": []
+      },
+      {
+        "trace_id": "oHUHqufQbsfLKWi/oxDMow==",
+        "span_id": "wduvl5poP+A=",
+        "parent_span_id": "9R167HcixiA=",
+        "name": "commit_profile",
+        "kind": "SPAN_KIND_INTERNAL",
+        "start_time_unix_nano": 1798367820374375000,
+        "end_time_unix_nano": 1798367820376032000,
+        "events": [],
+        "status": {
+          "code": "STATUS_CODE_OK",
+          "message": ""
+        },
+        "attributes": {
+          "mlflow.traceRequestId": "\"tr-a07507aae7d06ec7cb2968bfa310cca3\"",
+          "mlflow.spanType": "\"CHAIN\"",
+          "mlflow.spanInputs": "{\"type\": \"demonstrated_understanding\", \"concept\": \"list_assignment_vs_copy\", \"grade\": \"demonstrated\", \"observation\": \"Ученик отличает перепривязку имени от изменения списка: объясняет, что присваивание нового списка второму имени не меняет список, на который указывает первое.\", \"source\": \"grade_user_topic\"}",
+          "mlflow.spanOutputs": "{\"type\": \"demonstrated_understanding\", \"concept\": \"list_assignment_vs_copy\", \"source\": \"grade_user_topic\", \"status\": \"inserted\"}",
+          "mlflow.spanLogLevel": "10"
+        },
+        "links": []
+      },
+      {
+        "trace_id": "oHUHqufQbsfLKWi/oxDMow==",
+        "span_id": "SvxXGTkHIqg=",
+        "parent_span_id": "9R167HcixiA=",
+        "name": "compact",
+        "kind": "SPAN_KIND_INTERNAL",
+        "start_time_unix_nano": 1798367820376413000,
+        "end_time_unix_nano": 1798367820376686000,
+        "events": [],
+        "status": {
+          "code": "STATUS_CODE_OK",
+          "message": ""
+        },
+        "attributes": {
+          "mlflow.traceRequestId": "\"tr-a07507aae7d06ec7cb2968bfa310cca3\"",
+          "mlflow.spanType": "\"CHAIN\"",
+          "mlflow.spanInputs": "{\"turns\": 1}",
+          "mlflow.spanOutputs": "{}",
+          "mlflow.spanLogLevel": "10"
+        },
+        "links": []
+      },
+      {
+        "trace_id": "oHUHqufQbsfLKWi/oxDMow==",
+        "span_id": "eL7DSTeUB1A=",
+        "parent_span_id": "9R167HcixiA=",
+        "name": "model",
+        "kind": "SPAN_KIND_INTERNAL",
+        "start_time_unix_nano": 1798367820377007000,
+        "end_time_unix_nano": 1798367822633137000,
+        "events": [],
+        "status": {
+          "code": "STATUS_CODE_OK",
+          "message": ""
+        },
+        "attributes": {
+          "mlflow.traceRequestId": "\"tr-a07507aae7d06ec7cb2968bfa310cca3\"",
+          "mlflow.spanType": "\"CHAIN\"",
+          "mlflow.spanInputs": "{\"text\": \"Если `b` присвоить совсем новый список, я думаю, что `a` всё равно останется с прежним списком: новое присваивание затронет только имя `b`.\"}",
+          "mlflow.spanOutputs": "\"Да, верно. Присваивание нового списка меняет только то, на какой список указывает `b`. Имя `a` по-прежнему указывает на прежний список.\"",
+          "mlflow.spanLogLevel": "10"
+        },
+        "links": []
+      },
+      {
+        "trace_id": "oHUHqufQbsfLKWi/oxDMow==",
+        "span_id": "PnbeUG1EiY0=",
+        "parent_span_id": "eL7DSTeUB1A=",
+        "name": "gpt-6.2-sol",
+        "kind": "SPAN_KIND_INTERNAL",
+        "start_time_unix_nano": 1798367820378986000,
+        "end_time_unix_nano": 1798367822632347000,
+        "events": [],
+        "status": {
+          "code": "STATUS_CODE_OK",
+          "message": ""
+        },
+        "attributes": {
+          "mlflow.traceRequestId": "\"tr-a07507aae7d06ec7cb2968bfa310cca3\"",
+          "mlflow.spanType": "\"LLM\"",
+          "mlflow.spanInputs": "{\"messages_count\": 7}",
+          "mlflow.llm.model": "\"gpt-6.2-sol\"",
+          "mlflow.chat.tokenUsage": "{\"input_tokens\": 3172, \"output_tokens\": 44, \"total_tokens\": 3216}",
+          "mlflow.spanOutputs": "{\"tools\": [], \"text_chars\": 135}",
+          "mlflow.spanLogLevel": "20",
+          "mlflow.llm.cost": "{\"input_cost\": 0.006344, \"output_cost\": 0.00044, \"total_cost\": 0.006784}"
+        },
+        "links": []
+      },
+      {
+        "trace_id": "oHUHqufQbsfLKWi/oxDMow==",
+        "span_id": "O014D0t/kW4=",
+        "parent_span_id": "9R167HcixiA=",
+        "name": "profile_snapshot",
+        "kind": "SPAN_KIND_INTERNAL",
+        "start_time_unix_nano": 1798367822636193000,
+        "end_time_unix_nano": 1798367822637479000,
+        "events": [],
+        "status": {
+          "code": "STATUS_CODE_OK",
+          "message": ""
+        },
+        "attributes": {
+          "mlflow.traceRequestId": "\"tr-a07507aae7d06ec7cb2968bfa310cca3\"",
+          "mlflow.spanType": "\"CHAIN\"",
+          "mlflow.spanOutputs": "{\"changed\": true, \"diff\": {\"learning_progress\": {\"list_assignment_vs_copy\": {\"observation\": {\"before\": \"Ученик считает, что присваивание создаёт отдельную копию списка, поэтому ожидает, что изменение списка через второе имя не отразится на первом.\", \"after\": \"Ученик отличает перепривязку имени от изменения списка: объясняет, что присваивание нового списка второму имени не меняет список, на который указывает первое.\"}, \"type\": {\"before\": \"reported_misconception\", \"after\": \"demonstrated_understanding\"}}}, \"events\": {\"added\": [{\"event_id\": \"mentor:event:9ec39c0a405354b7b81a2ab35237f348\", \"session_id\": \"mentor:chat:e463a0b20d414c53ab0352f9ccd63d75\", \"type\": \"demonstrated_understanding\", \"concept\": \"list_assignment_vs_copy\", \"payload\": {\"observation\": \"Ученик отличает перепривязку имени от изменения списка: объясняет, что присваивание нового списка второму имени не меняет список, на который указывает первое.\", \"grade\": \"demonstrated\", \"source\": \"grade_user_topic\"}, \"at\": \"2026-12-27T10:37:00.374715+00:00\"}]}}, \"snapshot\": {\"student_id\": \"4a278c6d14cc4bb5a2231f52b4573d14\", \"learning_progress\": {\"list_assignment_vs_copy\": {\"type\": \"demonstrated_understanding\", \"observation\": \"Ученик отличает перепривязку имени от изменения списка: объясняет, что присваивание нового списка второму имени не меняет список, на который указывает первое.\", \"last_difficulty\": \"Ученик считает, что присваивание создаёт отдельную копию списка, поэтому ожидает, что изменение списка через второе имя не отразится на первом.\"}}, \"possible_difficulties\": {\"list_assignment_vs_copy\": 1}, \"events\": [{\"event_id\": \"mentor:event:307fe02c910854fca4c0e5e01aafdfcf\", \"session_id\": \"mentor:chat:e463a0b20d414c53ab0352f9ccd63d75\", \"type\": \"reported_misconception\", \"concept\": \"list_assignment_vs_copy\", \"payload\": {\"observation\": \"Ученик считает, что присваивание создаёт отдельную копию списка, поэтому ожидает, что изменение списка через второе имя не отразится на первом.\", \"grade\": \"misconception\", \"source\": \"grade_user_topic\"}, \"at\": \"2026-12-27T10:36:42.947723+00:00\"}, {\"event_id\": \"mentor:event:9ec39c0a405354b7b81a2ab35237f348\", \"session_id\": \"mentor:chat:e463a0b20d414c53ab0352f9ccd63d75\", \"type\": \"demonstrated_understanding\", \"concept\": \"list_assignment_vs_copy\", \"payload\": {\"observation\": \"Ученик отличает перепривязку имени от изменения списка: объясняет, что присваивание нового списка второму имени не меняет список, на который указывает первое.\", \"grade\": \"demonstrated\", \"source\": \"grade_user_topic\"}, \"at\": \"2026-12-27T10:37:00.374715+00:00\"}]}}",
+          "mlflow.spanLogLevel": "10"
+        },
+        "links": []
+      }
+    ]
+  }
+}

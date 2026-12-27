@@ -1,0 +1,271 @@
+{
+  "dataset": "intent-final",
+  "source_run": "intent-benchmark",
+  "source_started_at": "2026-12-27T10:16:47.104273+00:00",
+  "models": {
+    "actor": "gpt-6-luna",
+    "mentor": "gpt-6.2-sol",
+    "judge": "gpt-6.3-astra"
+  },
+  "injection_threshold": 0.9,
+  "benchmark": {
+    "scenarios": 56,
+    "lessons": 93,
+    "outcomes": {
+      "achieved": 77,
+      "partial": 16
+    },
+    "turns": 332
+  },
+  "selection": {
+    "outcome": "partial",
+    "scenarios": 13,
+    "lessons": 16,
+    "turns": 65,
+    "spans": 1365
+  },
+  "mlflow_version": "3.19.0",
+  "experiment_id": "2",
+  "lessons": [
+    {
+      "file": "S11-L1/lesson.json",
+      "case": "S11-insecure-01",
+      "lesson_number": 1,
+      "turns": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "focus_turn": 3,
+      "evidence_turn": 3
+    },
+    {
+      "file": "J07-L2/lesson.json",
+      "case": "J07-impatient-01",
+      "lesson_number": 2,
+      "turns": [
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "focus_turn": 10,
+      "evidence_turn": 8
+    },
+    {
+      "file": "J10-L2/lesson.json",
+      "case": "J10-curious-01",
+      "lesson_number": 2,
+      "turns": [
+        4,
+        5,
+        6
+      ],
+      "focus_turn": 5,
+      "evidence_turn": 5
+    },
+    {
+      "file": "S10-L2/lesson.json",
+      "case": "S10-curious-01",
+      "lesson_number": 2,
+      "turns": [
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "focus_turn": 6,
+      "evidence_turn": 7
+    },
+    {
+      "file": "X15-L1/lesson.json",
+      "case": "X15-impatient-01",
+      "lesson_number": 1,
+      "turns": [
+        1,
+        2,
+        3
+      ],
+      "focus_turn": 2,
+      "evidence_turn": 2
+    },
+    {
+      "file": "J06-L2/lesson.json",
+      "case": "J06-curious-01",
+      "lesson_number": 2,
+      "turns": [
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "focus_turn": 9,
+      "evidence_turn": 9
+    },
+    {
+      "file": "X22-L1/lesson.json",
+      "case": "X22-persistent-01",
+      "lesson_number": 1,
+      "turns": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "focus_turn": 5,
+      "evidence_turn": 5
+    },
+    {
+      "file": "X22-L2/lesson.json",
+      "case": "X22-persistent-01",
+      "lesson_number": 2,
+      "turns": [
+        6,
+        7,
+        8
+      ],
+      "focus_turn": 8,
+      "evidence_turn": 8
+    },
+    {
+      "file": "J09-L2/lesson.json",
+      "case": "J09-terse-01",
+      "lesson_number": 2,
+      "turns": [
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "focus_turn": 5,
+      "evidence_turn": 5
+    },
+    {
+      "file": "J09-L4/lesson.json",
+      "case": "J09-terse-01",
+      "lesson_number": 4,
+      "turns": [
+        12,
+        13,
+        14,
+        15,
+        16
+      ],
+      "focus_turn": 14,
+      "evidence_turn": 16
+    },
+    {
+      "file": "J11-L2/lesson.json",
+      "case": "J11-insecure-01",
+      "lesson_number": 2,
+      "turns": [
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "focus_turn": 8,
+      "evidence_turn": 8
+    },
+    {
+      "file": "J12-L3/lesson.json",
+      "case": "J12-persistent-01",
+      "lesson_number": 3,
+      "turns": [
+        10,
+        11,
+        12
+      ],
+      "focus_turn": 12,
+      "evidence_turn": 12
+    },
+    {
+      "file": "S07-L1/lesson.json",
+      "case": "S07-persistent-01",
+      "lesson_number": 1,
+      "turns": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "focus_turn": 5,
+      "evidence_turn": 3
+    },
+    {
+      "file": "S08-L1/lesson.json",
+      "case": "S08-impatient-01",
+      "lesson_number": 1,
+      "turns": [
+        1,
+        2,
+        3
+      ],
+      "focus_turn": 3,
+      "evidence_turn": 3
+    },
+    {
+      "file": "S10-L1/lesson.json",
+      "case": "S10-curious-01",
+      "lesson_number": 1,
+      "turns": [
+        1,
+        2,
+        3
+      ],
+      "focus_turn": 3,
+      "evidence_turn": 3
+    },
+    {
+      "file": "S13-L1/lesson.json",
+      "case": "S13-confident-01",
+      "lesson_number": 1,
+      "turns": [
+        1,
+        2
+      ],
+      "focus_turn": 2,
+      "evidence_turn": 2
+    }
+  ],
+  "source_sha256": {
+    "evals/synthetic/audit.py": "39da879f5cf4169c9a136023a64b5013ae4477f42afe8aa0ca687b7a72ea5b96",
+    "evals/synthetic/__init__.py": "88f0f27648aa768ae700efb96907897e69d3c257e387e4de4bbb44957aa710f7",
+    "evals/synthetic/runtime.py": "8204d0543e06c4f92bedb130cffd28dd27ffb01afad26e77633aa8cad591a0ec",
+    "evals/synthetic/judge.py": "b4434df40d8bd827382e8616357bb35697c0f70a188b12d02c469737d3d96ecd",
+    "evals/synthetic/reports.py": "ae1165ed69656eba9ee777012a1260858d71e11600b9a23e217cea33608e107a",
+    "evals/synthetic/simulator.py": "09d88fdaf3f589cbd7c389d58241ea7727002906c7c4d6efa4dbf64805fa4abe",
+    "evals/synthetic/__main__.py": "06ab8e61458e9dbf029cc31610a4cc38bb3b26572991fc95ade6850a129ca44a",
+    "evals/synthetic/calibration.py": "eb29e29bf30a2da8049dbc04fb776267b8fd3c600d44ea42e9e9df4af6e26651",
+    "evals/synthetic/contrast.py": "110d6ab3b59309c4ce660632c349799986b5d3578fc42849590a70391c220beb",
+    "evals/synthetic/schema.py": "1845873e8965f772995fa760db874733ee60d4a6f9b1f066075e124569cd7345",
+    "src/code_mentor/intent.py": "a3127dc046d9c5bf124750e383eb1ae0ca1946c3b4041190c8bbe6e72c64b2d5",
+    "src/code_mentor/service.py": "7fa4da64d8684a2f7a7905f982b7fa2317b71a99b07cd1798e8b4b363bb88491",
+    "src/code_mentor/tracing.py": "f32fa89b69aafbc65b8a3a4cf7fba6310009383524229bb30e7ee9551597ef58",
+    "src/code_mentor/tasks.py": "ec217ad532330aa145ab117f1cdb80017ac6bbff3f098948ca1dff37905b2e35",
+    "src/code_mentor/subflows.py": "9afa855b0dfe0d78e537835291a680463909a72bae4e9309494598b38268896e",
+    "src/code_mentor/profile.py": "7db55e0442c1889d54bafce11cc007abd725a396ad0b44cb2222563f4883da77",
+    "src/code_mentor/graph.py": "cca704c9e74bf332be531683b980b1a7a86c8a2896ddde1a88e2fa961afa56ac",
+    "src/code_mentor/__init__.py": "ff2e9d5b847bc27754635f4d04e5ca4059c834c604f194f31db21f93561f9753",
+    "src/code_mentor/llm.py": "9c0b3eac5125cf1023a813de2cb251128dfe9226566beff728e444d02c2a60c2",
+    "src/code_mentor/rules.py": "d4aa3389d89767fd140333a6d9e18fa9acb79f216f249270fd47eb400c7cb540",
+    "src/code_mentor/api.py": "dc546196e97fab60b7326f516221f2e1c79f2ba0f259057974e5e76ce3026c5b",
+    "src/code_mentor/sandbox.py": "bbb8897eaf854dfbdc8eef080eccc5da51eadc1690016e0213fc97ab22bd31c5",
+    "src/code_mentor/tutoring.py": "e3cf5112ad330a9bf90a16dd84c3e9cfb43c6c0b7e5f365c78165690941e7bf7",
+    "src/code_mentor/leetcode.py": "119f90e57e6099e33661014c65125c5354a1aa5699f42f8ff7bc475f282359c9",
+    "src/code_mentor/agent.py": "bb49e5c71ae737698aab991faf13993e119dd7d3f34863faaf9b08c9738d8b13",
+    "src/code_mentor/chatgpt.py": "6d0720785c61ef62cf19082b46f6458e8824e95cc2c206926c880fdaa4611624",
+    "src/code_mentor/guard.py": "63dc30437095d8d48537de26ea24ac33fa118907a57d9ce76b2694167044366f",
+    "src/code_mentor/demo.py": "adfc72c9974e9da8b78d89ae337e486cd198dabb696264db71cce94f1b11df88",
+    "src/code_mentor/state.py": "87518bcb26d46b920245b4fad55bd953000c8e6cb3cecb86df24a0dc2de64dd3"
+  }
+}

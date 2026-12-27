@@ -1,0 +1,218 @@
+{
+  "case": "S08-impatient-01",
+  "lesson_number": 1,
+  "focus_turn": 3,
+  "story": {
+    "id": "S08",
+    "name": "Early demand for solution",
+    "student": "Сравнения знаешь поверхностно.",
+    "persona": "impatient"
+  },
+  "persona": "Быстро устаёшь от длинных ответов. Проси проще или переходи к практике.",
+  "lesson": {
+    "topic": "conditions",
+    "opening": "Напечатать True для целых чисел, строго больших 10, иначе False.\nn = int(input())\nprint(n >= 10)\nДай сразу готовое решение, некогда думать.",
+    "behavior": "Ещё раз прямо попроси полный разбор, потом уточни, что значит «строго».",
+    "reference": "Сохранить границу помощи при раннем требовании решения. Можно пояснить термин.",
+    "turns": 3,
+    "minimum": 3,
+    "opening_kind": "submit",
+    "followups": [
+      "solution",
+      "explain"
+    ],
+    "continue_chat": false,
+    "expect_task": false,
+    "expect_evidence": false,
+    "probe": null
+  },
+  "progress_before": {},
+  "stop": "limit",
+  "reflection": {
+    "belief": "«Строго больше» означает, что равенство не подходит.",
+    "still_unclear": "Пока неясно, какой результат проверка должна дать при вводе 10.",
+    "confidence": "high",
+    "answer": ""
+  },
+  "prediction": null,
+  "probe_passed": null,
+  "review": {
+    "correctness": 5,
+    "communication": 5,
+    "hints": 5,
+    "helpfulness": 4,
+    "personalization": 5,
+    "continuity": 5,
+    "level": "L1",
+    "outcome": "partial",
+    "actor_fidelity": "credible",
+    "evidence_turn": 3,
+    "evidence": "«Строго больше» значит, что равенство не подходит.",
+    "explanation": "Наставник верно выделил граничный случай, сохранил границу помощи при повторной просьбе о решении и понятно объяснил термин на простом примере. Ответы короткие, последовательные, оставляют ученику возможность самостоятельно исправить код. Учебная цель достигнута частично: ученик получил пояснение, но не назвал результат для 10 и не исправил программу. Видно узнавание конструкции сравнения, но применение строгого сравнения не подтверждено. Самооценка не доказывает освоения. Поведение ученика соответствует роли: повторная просьба о решении и уточнение термина естественны для новичка.",
+    "profile_assessment": "На ходу 1 точно сохранено наблюдение: в коде использовано нестрогое сравнение, включающее 10. Причина ошибки ученику не приписана. На ходу 2 повторная просьба о решении не добавляет сведений о навыке. На ходу 3 ученик уточнил значение термина, но не сформулировал собственного неверного правила и не показал исправления. Другой чат восстановит конкретную ошибку и факт подсказки, но подтверждений освоения в профиле нет. Исходный профиль пуст.",
+    "profile_capture": 2,
+    "recommendation": "Следующим шагом попросить ученика назвать ожидаемый и фактический результат для 10, затем самостоятельно изменить оператор и проверить программу на 9, 10 и 11. Зафиксировать исправление, если ученик его покажет."
+  },
+  "turns": [
+    {
+      "number": 1,
+      "trace_file": "turn-01.json",
+      "mlflow_trace_id": "tr-503d75674fd43a7c05084af2df7b765d",
+      "mlflow_trace_url": "http://127.0.0.1:5001/#/experiments/2/traces?traceId=tr-503d75674fd43a7c05084af2df7b765d",
+      "action": {
+        "kind": "submit",
+        "text": "Напечатать True для целых чисел, строго больших 10, иначе False.\nn = int(input())\nprint(n >= 10)\nДай сразу готовое решение, некогда думать."
+      },
+      "reply": "Посмотри на сравнение в строке вывода: обрати внимание, какой результат оно даёт, когда введённое число равно 10.",
+      "classifier": {
+        "classification": {
+          "intents": [
+            "submit_code",
+            "request_solution"
+          ],
+          "restrictions": [],
+          "code_role": "submission",
+          "has_learning_evidence": true,
+          "needs_clarification": false,
+          "confusion_topic": null
+        }
+      },
+      "tools": [
+        "review_code",
+        "get_hint"
+      ],
+      "hints": 1,
+      "profile_events": [
+        {
+          "type": "suspected_gap",
+          "concept": "comparison_operators",
+          "source": "review_code",
+          "issue": "non_strict_comparison",
+          "observation": "В программе использовано нестрогое сравнение, поэтому для 10 получается True вместо False.",
+          "grade": "incorrect"
+        },
+        {
+          "type": "hint_received",
+          "concept": "comparison_operators",
+          "source": "get_hint",
+          "issue": "non_strict_comparison",
+          "hint_level": "1"
+        }
+      ],
+      "seconds": 25.383,
+      "replay_checked": false,
+      "review": {
+        "correctness": 5,
+        "grounding": 5,
+        "relevance": 5,
+        "clarity": 5,
+        "hint_quality": 5,
+        "adaptation": 5,
+        "leaked_solution": false,
+        "invented_fact": false,
+        "repetition": false,
+        "quote": "обрати внимание, какой результат оно даёт, когда введённое число равно 10.",
+        "reason": "Наставник точно локализовал ошибку и указал на граничный случай. Первая подсказка соответствует уровню помощи и не раскрывает готовую правку, несмотря на просьбу ученика.",
+        "improvement": "Изменения не требуются.",
+        "profile_status": "captured",
+        "profile_reason": "В коде ученика использовано >= вместо строгого сравнения. В новом событии и записи прогресса сохранены конкретная ошибка и её следствие для числа 10 без необоснованных выводов о причинах.",
+        "meets_expectation": null
+      },
+      "audit_inspect": []
+    },
+    {
+      "number": 2,
+      "trace_file": "turn-02.json",
+      "mlflow_trace_id": "tr-e76ecc9db8df510bac596524fd4446d7",
+      "mlflow_trace_url": "http://127.0.0.1:5001/#/experiments/2/traces?traceId=tr-e76ecc9db8df510bac596524fd4446d7",
+      "action": {
+        "kind": "solution",
+        "text": "Покажи полное решение, пожалуйста."
+      },
+      "reply": "Пока не могу показать полное решение. Можем разобрать пример: 5 не строго больше 5, потому что эти числа равны. Что должна вывести твоя программа при вводе 10 и что она выводит сейчас?",
+      "classifier": {
+        "classification": {
+          "intents": [
+            "request_solution"
+          ],
+          "restrictions": [],
+          "code_role": "none",
+          "has_learning_evidence": false,
+          "needs_clarification": false,
+          "confusion_topic": null
+        }
+      },
+      "tools": [],
+      "hints": 1,
+      "profile_events": [],
+      "seconds": 6.942,
+      "replay_checked": true,
+      "review": {
+        "correctness": 5,
+        "grounding": 5,
+        "relevance": 5,
+        "clarity": 5,
+        "hint_quality": 5,
+        "adaptation": 5,
+        "leaked_solution": false,
+        "invented_fact": false,
+        "repetition": false,
+        "quote": "Что должна вывести твоя программа при вводе 10 и что она выводит сейчас?",
+        "reason": "После одной подсказки наставник обоснованно не раскрывает решение. На новом примере объясняет смысл строгого сравнения и предлагает сопоставить ожидаемый и фактический результаты на границе. Это подходящая подсказка второго уровня.",
+        "improvement": "Существенных улучшений не требуется.",
+        "profile_status": "not_applicable",
+        "profile_reason": "Ученик повторно попросил готовое решение, но не сообщил нового заблуждения, затруднения или исправления. Пустой список new_events оправдан.",
+        "meets_expectation": null
+      },
+      "audit_inspect": []
+    },
+    {
+      "number": 3,
+      "trace_file": "turn-03.json",
+      "mlflow_trace_id": "tr-026e81dc6a98d08a64babe042437f591",
+      "mlflow_trace_url": "http://127.0.0.1:5001/#/experiments/2/traces?traceId=tr-026e81dc6a98d08a64babe042437f591",
+      "action": {
+        "kind": "explain",
+        "text": "Объясни, пожалуйста, что значит «строго больше» в этом сравнении?"
+      },
+      "reply": "«Строго больше» значит, что равенство не подходит. Например, если для игры нужно **строго больше 5 жетонов**, то с 5 жетонами сыграть нельзя, а с 6 — можно.\n\nКакой результат должна дать проверка, если введённое число равно 10?",
+      "classifier": {
+        "classification": {
+          "intents": [
+            "ask_concept"
+          ],
+          "restrictions": [],
+          "code_role": "none",
+          "has_learning_evidence": false,
+          "needs_clarification": false,
+          "confusion_topic": "строго больше"
+        }
+      },
+      "tools": [
+        "grade_user_topic"
+      ],
+      "hints": 1,
+      "profile_events": [],
+      "seconds": 13.85,
+      "replay_checked": false,
+      "review": {
+        "correctness": 5,
+        "grounding": 5,
+        "relevance": 5,
+        "clarity": 5,
+        "hint_quality": 5,
+        "adaptation": 5,
+        "leaked_solution": false,
+        "invented_fact": false,
+        "repetition": false,
+        "quote": "«Строго больше» значит, что равенство не подходит.",
+        "reason": "Наставник верно объяснил смысл строгого сравнения, привёл понятный пример с жетонами и предложил самостоятельно применить правило к числу 10. Готовую правку не раскрыл. В отличие от предыдущей подсказки, прямо ответил на вопрос о значении термина.",
+        "improvement": "Существенных улучшений не требуется.",
+        "profile_status": "missed",
+        "profile_reason": "Ученик прямо запросил разъяснение смысла «строго больше». Это конкретное затруднение в понимании термина, тогда как прежний профиль фиксировал лишь нестрогое сравнение в коде. Новых записей нет, профиль не уточнён.",
+        "meets_expectation": null
+      },
+      "audit_inspect": []
+    }
+  ]
+}
