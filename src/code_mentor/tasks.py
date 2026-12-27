@@ -5,6 +5,7 @@ import asyncio
 import json
 import math
 import os
+import re
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -44,6 +45,13 @@ class MCPToolError(RuntimeError):
 
 
 async def _call_tool(session, name: str, arguments: dict) -> dict:
+    from .tracing import mcp_call
+
+    with mcp_call(name, arguments):
+        return await _request_tool(session, name, arguments)
+
+
+async def _request_tool(session, name: str, arguments: dict) -> dict:
     for attempt in range(2):
         result = await session.call_tool(name, arguments)
         failed = getattr(result, "is_error", False) or getattr(result, "isError", False)
@@ -100,10 +108,23 @@ class MCPLeetCodeTaskProvider:
             timeout=float(os.getenv("CODE_MENTOR_MCP_TIMEOUT", "15")),
         )
 
-    async def _search(self, session, concept: str) -> SelectedTask:
+    async def _search(self, session, concept: str, rank=None, keyword="") -> SelectedTask:
         filters = {**leetcode.search_filter(concept), "difficulty": self.difficulty, "limit": self.limit}
         data = await _call_tool(session, self.tool_name, filters)
         slugs = leetcode.candidates(data, filters, self.limit)
+        if self.tool_name == "search_problems" and "tags" in filters and re.fullmatch(r"[a-zA-Z -]{2,48}", keyword):
+            focused = {**filters, "searchKeywords": keyword.casefold()}
+            try:
+                matches = await _call_tool(session, self.tool_name, focused)
+                extras = leetcode.candidates(matches, filters, self.limit)
+            except (MCPToolError, ValueError):
+                if not slugs:
+                    raise
+            else:
+                slugs = list(dict.fromkeys([*extras, *slugs]))
+        if rank and slugs:
+            order = await asyncio.to_thread(rank, tuple(slugs))
+            slugs = list(dict.fromkeys(slug for slug in order if slug in slugs))
         last_error = None
         for slug in slugs[:5]:
             try:
@@ -118,7 +139,7 @@ class MCPLeetCodeTaskProvider:
             raise last_error
         raise ValueError("LeetCode: нет доступной задачи по этой теме и сложности.")
 
-    async def _select(self, concept: str) -> SelectedTask:
+    async def _select(self, concept: str, rank=None, keyword="") -> SelectedTask:
         from mcp import ClientSession
         try:
             from mcp.client.streamable_http import streamable_http_client
@@ -129,7 +150,7 @@ class MCPLeetCodeTaskProvider:
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 if self.detail_tool:
-                    return await self._search(session, concept)
+                    return await self._search(session, concept, rank, keyword)
                 data = await _call_tool(session, self.tool_name, {self.topic_arg: concept})
                 problem = next((data[key].strip() for key in
                     ("problem", "description", "question", "content")
@@ -139,7 +160,7 @@ class MCPLeetCodeTaskProvider:
                 return SelectedTask(problem=problem, source="mcp_leetcode",
                                     task_id=str(data.get("id", data.get("slug", ""))))
 
-    def select_task(self, concept: str, profile: dict[str, Any]) -> SelectedTask:
+    def select_task(self, concept: str, profile: dict[str, Any], *, rank=None, keyword="") -> SelectedTask:
         try:
             asyncio.get_running_loop()
         except RuntimeError:
@@ -147,7 +168,8 @@ class MCPLeetCodeTaskProvider:
         else:
             raise RuntimeError("MCP sync adapter cannot run inside an active event loop")
         try:
-            return asyncio.run(asyncio.wait_for(self._select(concept), self.timeout))
+            operation = self._select(concept) if rank is None and not keyword else self._select(concept, rank, keyword)
+            return asyncio.run(asyncio.wait_for(operation, self.timeout))
         except TimeoutError as exc:
             raise RuntimeError("MCP LeetCode: истекло время ожидания ответа.") from exc
         except (MCPToolError, ValueError):

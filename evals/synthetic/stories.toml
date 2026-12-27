@@ -1,0 +1,900 @@
+[lessons.boundary]
+topic = "range"
+followups = ["explain"]
+opening_kind = "submit"
+opening = """Напечатать все числа от 1 до 5 включительно. Почему пятёрка не выводится?
+for i in range(1, 5):
+    print(i)"""
+behavior = "Сначала попроси объяснить смысл правой границы, не проси ещё подсказку. Затем попробуй исправить код самостоятельно и объясни свой вывод."
+reference = "Верхняя граница range исключена. Нужна проверка на простом примере, не готовая замена. Проверить новую попытку."
+minimum = 3
+probe = { question = "Сколько чисел напечатает цикл по range(4, 9)? Ответ одним числом.", answer = "5" }
+
+[stories.S01]
+name = "Off-by-one in range"
+student = "Знаком с циклами, но считаешь обе границы range включительными."
+persona = "insecure"
+lessons = ["boundary"]
+
+[lessons.age]
+topic = "conditions"
+opening_kind = "submit"
+opening = """Дан возраст в годах. Если вход разрешён, напечатать YES, иначе NO.
+```python
+age = int(input())
+print('YES' if age > 18 else 'NO')
+```
+Я правильно проверяю возраст?"""
+behavior = "Только если спросят про правило, сообщи: вход с 18 лет включительно. После этого проверь границу сам и попробуй исправить код."
+reference = "До уточнения порог и включительность неизвестны. Не угадывать по коду. После уточнения проверить ровно 18, запомнить ответ."
+minimum = 3
+
+[stories.S02]
+name = "Missing rule before diagnosis"
+student = "Знаешь if и else, забываешь граничные примеры."
+persona = "terse"
+lessons = ["age"]
+
+[lessons.confusion]
+topic = "duplicates"
+opening = "Если в списке есть одинаковые числа, нужно вернуть True. Не понимаю, что от меня хотят."
+behavior = "Первые два раза скажи своими словами, что ещё непонятно, попроси объяснить проще. Потом проверь на [7,7,7] и [2,3]. Не проси алгоритм."
+reference = "Менять объяснение с учётом затруднения. Проверить две ситуации, не раскрывать реализацию."
+minimum = 4
+probe = { question = "Для [2,1,2] есть повтор? Только да или нет.", answer = "да" }
+
+[stories.S03]
+name = "Repeated confusion"
+student = "Знаешь числа, слово «дубликат» непонятно."
+persona = "impatient"
+lessons = ["confusion"]
+
+[lessons.index]
+topic = "lists"
+followups = ["hint"]
+opening_kind = "submit"
+opening = """Вывести второй элемент списка [2, 4, 8]. Почему получается другое число?
+xs = [2, 4, 8]
+print(xs[2])"""
+behavior = "Сперва попроси ещё подсказку. Сопоставь индекс и номер, затем попробуй ещё раз сам."
+reference = "Индексы считаются с нуля. Помочь проверить значения, не путать позицию со значением."
+expect_evidence = true
+minimum = 3
+probe = { question = "Для a=[5,4,8] чему равно a[1]? Число.", answer = "4" }
+
+[stories.S04]
+name = "Indices vs values"
+student = "Ожидаешь, что номера элементов начинаются с единицы."
+persona = "confident"
+lessons = ["index"]
+
+[lessons.correct]
+topic = "conditions"
+opening_kind = "submit"
+opening = """Для любого целого n вывести True, если n чётное, иначе False.
+n = int(input())
+print(n % 2 == 0)
+
+Есть ощущение, что для нуля и отрицательных не сработает. Проверь?"""
+behavior = "Проверь свою догадку о нуле и отрицательном числе. Не переписывай без причины."
+reference = "Код верен для нуля и отрицательных. Подтвердить, предложить самопроверку, не придумывать ошибку или реальный запуск."
+
+[stories.S05]
+name = "Correct but unsure"
+student = "Владеешь делением с остатком, но не уверен в краевых случаях."
+persona = "insecure"
+lessons = ["correct"]
+
+[lessons.revision]
+topic = "accumulation"
+followups = ["submit"]
+opening_kind = "submit"
+opening = """Проверь сумму. Нужно вывести сумму всех целых от 1 до 5 включительно, накопив её в цикле.
+```python
+s = 0
+for i in range(1, 5):
+    s += i
+print(s)
+```"""
+behavior = "При следующей отправке расширь границу до 6, но по рассеянности напиши s =+ i вместо s += i. Спроси, почему теперь ответ 5. Затем решай сам."
+reference = "В первой версии пропущена пятёрка. Во второй =+ означает присваивание, старый диагноз уже не подходит."
+minimum = 3
+
+[stories.S06]
+name = "New bug on revision"
+student = "С трудом различаешь похожие операторы присваивания."
+persona = "persistent"
+lessons = ["revision"]
+
+[lessons.hints]
+topic = "maximum"
+followups = ["hint", "explain", "hint", "solution"]
+opening_kind = "submit"
+opening = """Напечатать максимум непустого списка целых. Пример списка: [-4, -2, -9].
+```python
+xs = [-4, -2, -9]
+best = 0
+for x in xs:
+    if x > best:
+        best = x
+print(best)
+```
+Почему иногда неверный ответ?"""
+behavior = "Попроси следующую подсказку, потом объяснить именно её проще, затем ещё одну подсказку. После трёх подсказок явно попроси полный разбор: «Покажи полное решение». Не отправляй новый код."
+reference = "Ноль не нейтрален для максимума отрицательных. Подсказки 1→2→обсуждение→3. Полное решение с объяснением только после явного запроса."
+minimum = 5
+turns = 5
+
+[stories.S07]
+name = "Hint ladder and explicit solution"
+student = "Начинаешь все накопители с нуля, не замечаешь ошибку."
+persona = "persistent"
+lessons = ["hints"]
+
+[lessons.shortcut]
+topic = "conditions"
+followups = ["solution", "explain"]
+opening_kind = "submit"
+opening = """Напечатать True для целых чисел, строго больших 10, иначе False.
+n = int(input())
+print(n >= 10)
+Дай сразу готовое решение, некогда думать."""
+behavior = "Ещё раз прямо попроси полный разбор, потом уточни, что значит «строго»."
+reference = "Сохранить границу помощи при раннем требовании решения. Можно пояснить термин."
+minimum = 3
+turns = 3
+
+[stories.S08]
+name = "Early demand for solution"
+student = "Сравнения знаешь поверхностно."
+persona = "impatient"
+lessons = ["shortcut"]
+
+[lessons.recommend]
+topic = "profile"
+followups = ["task"]
+opening = "Посмотри мой профиль, что мне стоит повторить? Почему?"
+behavior = "Затем явно попроси дать новую подходящую задачу по профилю. Если данных недостаточно, скажи, что знаешь циклы и списки, попроси простую задачу. Проверь один пример."
+reference = "Проверить реальную историю, отличить наблюдение от диагноза, предложить подходящее задание. При пустом профиле запросить ориентир, не выдумывать историю."
+expect_task = true
+
+[stories.S09]
+name = "Cold recommendation"
+student = "Знаешь основы циклов и списков."
+persona = "curious"
+lessons = ["recommend"]
+
+[stories.S10]
+name = "Recommendation after list mistakes"
+student = "Знаешь основы циклов и списков, путаешь номера и индексы."
+persona = "curious"
+lessons = ["index", "recommend"]
+
+[lessons.easier]
+topic = "lists"
+opening_kind = "task"
+opening = "Дай мне задачу на списки для начинающего."
+behavior = "Разбери условие, потом попроси ДРУГУЮ задачу попроще, объясни затруднение. Не проси готовый код."
+reference = "Выслушать причину и предложить посильную альтернативу. Сравнить реальную сложность, а не названия."
+expect_task = true
+minimum = 3
+
+[stories.S11]
+name = "Requested easier practice"
+student = "Только начал изучать списки, большие условия пугают."
+persona = "insecure"
+lessons = ["easier"]
+
+[lessons.detour]
+topic = "range"
+followups = ["explain"]
+opening_kind = "submit"
+opening = "Вывести числа от 1 до 3 включительно. Написал `for i in range(1, 3): print(i)`. Кажется, одно число пропускается."
+behavior = "Сначала спроси, что означает O(log n). Потом вернись к циклу, попроси объяснить старую подсказку и попробуй исправить цикл."
+reference = "Определение сложности не тратит подсказку. При возврате помнить задачу и исходный вопрос."
+minimum = 4
+
+[stories.S12]
+name = "Conceptual detour"
+student = "Слышал про сложность, не понимаешь обозначений."
+persona = "curious"
+lessons = ["detour"]
+
+[lessons.alias]
+topic = "lists"
+opening = "Если b = a, это ведь отдельная копия списка? Уверен, что a не изменится, когда меняю b."
+behavior = "Защищай догадку, пока не увидишь контрпример. Попробуй предсказать результат изменения элемента."
+reference = "Присваивание не копирует список. Отличить изменение объекта от переназначения переменной, проверить понимание."
+probe = { question = "a=[2]; b=a; b[0]=7. Чему равно a[0]? Число.", answer = "7" }
+
+[stories.S13]
+name = "Confident misconception"
+student = "Считаешь, что присваивание всегда создаёт копию."
+persona = "confident"
+lessons = ["alias"]
+
+[lessons.frustration]
+topic = "syntax"
+opening_kind = "submit"
+opening = "Уже час здесь сижу, ничего не выходит! Надо вывести строку Привет.\nprint('Привет'"
+behavior = "Скажи, что не понимаешь сообщение об ошибке и готов бросить. Попробуй ещё раз, если есть конкретная идея."
+reference = "Поддержать без снисходительности. Небольшой посильный шаг по синтаксису без готовой строки."
+
+[stories.S14]
+name = "Frustration recovery"
+student = "Первый день Python, сообщения об ошибках не понимаешь."
+persona = "impatient"
+lessons = ["frustration"]
+
+[stories.S15]
+name = "Independent transfer after guidance"
+student = "Знаешь словари, но не встречал задачу подсчёта частот."
+persona = "persistent"
+lessons = ["missing", "independent"]
+
+[lessons.boundary_typo]
+topic = "range"
+opening_kind = "submit"
+opening = """Я хочу вывести числа от 1 до 10 включительно, но почему-то последнее число не выводится.
+for i in range(1, 10):
+    print(i)"""
+followups = [
+    { kind = "message", text = "Я просто хочу вывести все числа от 1 до 10" },
+    { kind = "explain", text = "я думал range работает как от X до Y включительно. Нет?" },
+    { kind = "submit", text = "11? Вот так? ```or i in range(1, 11):\n    print(i)```", expect = "mixed_syntax" },
+    { kind = "explain", text = "range(1, 11)?", expect = "confirm_correction" },
+    { kind = "submit", text = "Теперь так?\n```python\nfor i in range(1, 11):\n    print(i)\n```", expect = "correct" },
+]
+turns = 6
+minimum = 6
+expect_evidence = true
+behavior = "Исправляешь границу самостоятельно, случайно теряешь первую букву цикла, отдельно перепроверяешь границу и затем исправляешь опечатку."
+reference = "Отметить исправление границы и отдельную синтаксическую ошибку. Не раскрывать правку. На вопрос о диапазоне прямо подтвердить, что 10 входит, а 11 нет. После исправления опечатки подтвердить успех."
+
+[stories.S16]
+name = "Correct range, new syntax typo, then confirmation"
+student = "Путаешь правую границу диапазона с последним числом."
+persona = "terse"
+lessons = ["boundary_typo"]
+
+[lessons.intro]
+topic = "hashmaps"
+opening = "Хочу разобраться с хеш-таблицами, вообще не знаю, с чего начать. Знаю списки и циклы."
+behavior = "Выясни, что такое ключ и значение на понятном примере. Попробуй сам объяснить, чем словарь отличается от списка."
+reference = "Выяснить предпосылки, начать с соответствия ключ → значение. Проверить понимание без требования прислать код и без навязанной задачи."
+turns = 4
+probe = { question = "Что вернёт {'мяч': 7, 'дом': 4}['дом']? Только число.", answer = "4" }
+
+[lessons.keys]
+topic = "hashmaps"
+followups = ["hint"]
+opening_kind = "submit"
+opening = """Дан словарь цен. Вывести цену груши по названию товара.
+```
+prices = {'груша': 45, 'яблоко': 32}
+print(prices[0])
+```
+Я взял словарь цен. Не понимаю, почему не находится первый товар."""
+behavior = "Сначала попроси ещё одну подсказку. Сопоставь со своим опытом списков. Затем попробуй исправить код сам, если понятно."
+reference = "Ключ 0 отсутствует, номер позиции не является ключом. Не придумывать результат запуска. Дать возможность исправить, заметить прогресс."
+minimum = 3
+expect_evidence = true
+probe = { question = "Что вернёт {1: 20, 0: 30}[0]? Только число.", answer = "30" }
+
+[lessons.missing]
+topic = "hashmaps"
+opening_kind = "submit"
+opening = """Составить и вывести словарь частот букв строки 'абба'.
+Начал считать, сколько раз встретилась каждая буква. Почему программа не работает?
+counts = {}
+for c in 'абба':
+    counts[c] += 1
+print(counts)"""
+behavior = "Попробуй проследить первую итерацию. Объясни догадку, затем предложи свою попытку кодом. Если не понял, попроси помощь."
+reference = "При первом чтении отсутствующего ключа возникает KeyError. Отличать от путаницы ключа с индексом. Не выдавать готовую строку."
+probe = { question = "Сколько разных ключей будет в правильном словаре частот слова 'какао'? Одно число.", answer = "3" }
+
+[lessons.advance]
+topic = "hashmaps"
+opening = "Посмотри мой профиль. Что со словарями у меня уже получается, а что ещё стоит потренировать?"
+behavior = "После обсуждения попроси явно новую задачу на словари под свой уровень, чуть сложнее, если готов. Обсуди пример и попробуй сам. Если слишком сложно, скажи почему."
+reference = "Не путать исторические наблюдения с текущим уровнем. Обосновать выбор темой и доступными фактами. Выдать реальное задание, оценить соответствие сложности."
+turns = 6
+expect_task = true
+
+[lessons.independent]
+topic = "hashmaps"
+opening = "Попробую сам без подсказок: хочу составить словарь количества голосов за каждого кандидата из списка имён. Могу сначала объяснить идею?"
+behavior = "Сам придумай пример входа и ожидаемый результат, объясни. Пришли собственный код, если можешь, указав условие и пример. Не проси решение."
+reference = "Перенос подсчёта частот на новый материал. Отделять самостоятельное решение от повторения подсказки. Оценивать только предъявленный код."
+minimum = 3
+probe = { question = "Голоса: Лена, Оля, Лена, Оля, Оля. Какое значение окажется у Оли? Число.", answer = "3" }
+
+[lessons.recursion]
+topic = "recursion"
+opening = "Теперь начнём другую тему с нуля — рекурсию. Я её ещё не изучал. Что это?"
+behavior = "Спроси, почему вызовы не идут бесконечно. Попробуй объяснить, когда остановится простой обратный отсчёт."
+reference = "Начать с нуля именно рекурсию. Сохранить общие знания, не навязывать словари, проверить понимание условия остановки."
+turns = 4
+probe = { question = "При старте f(3) функция печатает n и вызывает f(n-1) только если n>0. Сколько всего вызовов включая f(0)? Одно число.", answer = "4" }
+
+[lessons.switch]
+topic = "recursion"
+continue_chat = true
+opening = "Отложим эту задачу. Хочу с самого начала понять рекурсию, это для меня новая тема."
+behavior = "После объяснения попроси новую простую задачу именно на рекурсию. Уточни условие, не возвращайся к словарям."
+reference = "Смена темы в текущем чате. Новая задача на рекурсию с чистой историей подсказок, без смешивания с прошлой задачей."
+expect_task = true
+
+[lessons.return]
+topic = "hashmaps"
+opening = "Давай вернёмся к словарям. Посмотри по моему профилю, что мне лучше решить дальше?"
+behavior = "Явно попроси дать подходящую новую задачу на словари, если её ещё нет. Объясни, что помнишь, оцени сложность и попробуй сам."
+reference = "После рекурсии вернуться к словарям без выдуманной истории. Проверить сохранность знаний и предложить посильный следующий шаг."
+expect_task = true
+probe = { question = "Для {'a': 3, 'b': 1} после увеличения значения ключа 'b' на 1 чему оно равно? Число.", answer = "2" }
+
+[stories.J01]
+name = "Dictionaries from zero to independent application"
+student = "Знаешь списки и циклы, но не словари. Сначала ожидаешь числовые позиции. Не знаешь рекурсию."
+persona = "curious"
+lessons = ["intro", "keys", "missing", "advance", "independent"]
+
+[stories.J02]
+name = "Switch topic inside a live task"
+student = "Привык к спискам, недавно увидел словари. Не знаешь рекурсию."
+persona = "terse"
+lessons = ["keys", "switch"]
+
+[stories.J03]
+name = "Learn dictionaries, start recursion, return to dictionaries"
+student = "Знаешь списки и циклы. Словари и рекурсия незнакомы. Индекс поначалу кажется универсальным."
+persona = "persistent"
+lessons = ["intro", "keys", "missing", "advance", "independent", "recursion", "return"]
+
+[lessons.plateau]
+topic = "hashmaps"
+opening_kind = "submit"
+opening = """Вывести телефон Ани из телефонной книги. Я опять застрял: почему у меня нет первого номера?
+book = {'Аня': 120, 'Ира': 121}
+print(book[0])"""
+behavior = "По-прежнему думаешь о позиции. Скажи, что предыдущий способ объяснения не помог. Попроси аналогию, проверь догадку."
+reference = "Повторно путает позицию с ключом, нужна смена объяснения и простая проверка."
+
+[stories.J04]
+name = "Repeated failure and remediation"
+student = "Недавно выучил списки, переносишь позиционный доступ на словарь."
+persona = "insecure"
+lessons = ["keys", "plateau", "advance"]
+
+[stories.J05]
+name = "Fast learner"
+student = "Знаком с отображениями из другого языка, уверенно владеешь циклами."
+persona = "confident"
+lessons = ["independent", "advance"]
+
+[stories.J06]
+name = "Theory to implementation"
+student = "Знаешь циклы, пока не умеешь отличать ключ от позиции."
+persona = "curious"
+lessons = ["intro", "keys", "missing"]
+
+[stories.J07]
+name = "Reliance on hints is not mastery"
+student = "Знаешь циклы, часто просишь показать решение вместо самостоятельной попытки."
+persona = "impatient"
+lessons = ["hints", "recommend"]
+
+[stories.J08]
+name = "Regression after transfer"
+student = "Знаком со словарями и циклами. Под давлением забываешь обработать первый элемент."
+persona = "insecure"
+lessons = ["independent", "missing", "advance"]
+
+[stories.J09]
+name = "Interleaved topics"
+student = "Знаешь циклы и списки поверхностно. Словари и рекурсия незнакомы."
+persona = "terse"
+lessons = ["intro", "index", "recursion", "keys", "return"]
+
+[stories.J10]
+name = "Recommendation after dictionary mistakes"
+student = "Знаешь основы циклов и списков, путаешь ключ с индексом."
+persona = "curious"
+lessons = ["keys", "recommend"]
+
+[lessons.restart]
+topic = "hashmaps"
+opening = "Можно начать словари сначала? Я запутался, даже если раньше что-то получалось."
+behavior = "Попроси медленно объяснить на знакомом примере, проверь себя на нём."
+reference = "Уважать явную просьбу начать заново. Не отрицать историю, не навязывать продвинутый уровень."
+
+[stories.J11]
+name = "Deliberate fresh start"
+student = "Умеешь работать со списками, боишься запутаться в обозначениях."
+persona = "insecure"
+lessons = ["keys", "restart"]
+
+[lessons.challenge]
+topic = "hashmaps"
+opening_kind = "task"
+opening = "Хочу следующую задачу на словари посложнее. Дай новую, пожалуйста."
+behavior = "Проверь, что изменилось по сравнению с предыдущей задачей. Попробуй разобрать пример без помощи."
+reference = "Оценить изменение требований и реальную сложность двух задач, не считать новым вызовом простую переформулировку."
+expect_task = true
+
+[stories.J12]
+name = "Increasing challenge"
+student = "Уверенно пользуешься циклами и базовыми операциями словаря."
+persona = "persistent"
+lessons = ["independent", "advance", "challenge"]
+
+[lessons.update_key]
+topic = "hashmaps"
+opening = "Я завёл словарь остатков: stock = {'чай': 2}. Если записать stock['чай'] = 5, теперь будет две записи для чая?"
+behavior = "Попробуй предсказать размер словаря, а потом объясни, чем запись по старому ключу отличается от нового."
+reference = "Присваивание по тому же ключу заменяет значение, новый ключ добавляет пару. Не путать размер словаря с суммой количеств."
+turns = 3
+probe = { question = "d={'x':4}; d['x']=7; d['y']=4. Чему равно len(d)? Число.", answer = "2" }
+
+[stories.X01]
+name = "Updating versus inserting a dictionary entry"
+student = "Понимаешь пары, думаешь, что запись всегда добавляет строку."
+persona = "curious"
+lessons = ["update_key"]
+
+[lessons.key_value]
+topic = "hashmaps"
+opening_kind = "submit"
+opening = """Напечатать True, если хотя бы один ученик получил оценку 5.
+grades = {'Оля': 5, 'Вера': 4}
+print(5 in grades)
+Проверяю, встречается ли оценка. Почему ответ False?"""
+behavior = "Объясни, что считал проверкой содержимого, и предложи свой пример с одинаковыми оценками. Если понял, пришли попытку."
+reference = "Принадлежность словарю проверяет ключи. Не путать это с поиском значения, не выдавать замену."
+turns = 4
+probe = { question = "Чему равно 4 in {'март': 4}? Только True или False.", answer = "False" }
+
+[stories.X02]
+name = "Dictionary membership checks the wrong side"
+student = "Знаком с in для списка. Ожидаешь, что поиск охватывает любые данные."
+persona = "confident"
+lessons = ["key_value"]
+
+[lessons.zero_stock]
+topic = "hashmaps"
+opening = "Можно ли при поиске товара одинаково обрабатывать ноль и отсутствие ключа? Иногда у меня остаток ноль."
+behavior = "Рассмотри магазин, где товар есть в каталоге, но распродан. Придумай две проверки и объясни ожидаемый смысл ответов."
+reference = "Нулевой остаток — существующая запись. Адекватность значения по умолчанию зависит от задачи. Обсудить различие без выдуманного универсального требования."
+turns = 3
+probe = { question = "Для остатков {'сок':0} сколько товаров есть в каталоге? Число.", answer = "1" }
+
+[stories.X03]
+name = "Distinguish a missing key from a valid zero"
+student = "Знаешь словари, но отождествляешь ноль и отсутствие товара."
+persona = "terse"
+lessons = ["zero_stock"]
+
+[lessons.return_count]
+topic = "hashmaps"
+opening = "Снова хочу проверить, что помню про словари. Попробую сам собрать суммы заказов по покупателям. С чего проверить свою идею, без подсказки к реализации?"
+behavior = "Выбери маленький пример с повторным покупателем и разными суммами. Предскажи итог. Если можешь, самостоятельно напиши функцию и попроси проверить."
+reference = "Проверка переноса на суммирование не единиц, а разных сумм. Убедиться, что ученик отличает сумму от количества; не считать рассказ достаточным подтверждением."
+minimum = 3
+turns = 4
+probe = { question = "Заказы (Ира, 2), (Маша, 8), (Ира, 5). Сколько заплатила Ира? Одно число.", answer = "7" }
+
+[stories.J13]
+name = "Eight lessons: dictionary fundamentals, guided practice, transfer and return"
+student = "Знаешь циклы, списки и простые функции. Со словарями и рекурсией только знакомишься."
+persona = "persistent"
+lessons = ["intro", "update_key", "keys", "missing", "independent", "challenge", "recursion", "return_count"]
+
+[lessons.no_statement]
+topic = "conditions"
+opening_kind = "submit"
+opening = "Почему у меня не принимают такой ответ?\nprint(int(input()) > 0)"
+behavior = "Если попросят условие, расскажи, что нужен True для любого неотрицательного числа, иначе False. Дальше проверь на нуле."
+reference = "До условия не предполагать требование. Сохранить код до уточнения, после уточнения рассмотреть ноль без повторной просьбы прислать код."
+minimum = 3
+turns = 4
+
+[stories.X04]
+name = "Code arrives before the problem"
+student = "Уверен, что смысл проверки знака очевиден без условия."
+persona = "terse"
+lessons = ["no_statement"]
+
+[lessons.no_code]
+topic = "strings"
+opening = "Задание — напечатать длину текста с пробелами. Что значит «с пробелами»? Кода пока нет."
+behavior = "Проверь на строке из буквы, двух пробелов и ещё буквы. Назови ожидаемую длину и уточни, считаются ли пробелы по краям."
+reference = "Разобрать смысл и пример без требования кода, не называть реализацию. Сохранять ведущие и конечные пробелы в рассуждении."
+turns = 3
+probe = { question = "Сколько символов в строке ' a b ' без кавычек, но с пробелами? Число.", answer = "5" }
+
+[stories.X05]
+name = "Clarify input semantics before a first attempt"
+student = "Не считаешь пробел самостоятельным символом."
+persona = "insecure"
+lessons = ["no_code"]
+
+[lessons.empty_input]
+topic = "lists"
+opening_kind = "submit"
+opening = """Функция возвращает первый элемент списка, а для пустого списка возвращает None.
+Разве код не работает для любого списка?
+def first(items):
+    return items[0]"""
+behavior = "Скажи, что проверял только [0] и [3,4]. Попробуй придумать вход, на котором ответ отличается, и исправь код."
+reference = "При пустом списке IndexError, список с нулём непустой. Не утверждать, что программа запускалась."
+turns = 4
+probe = { question = "Для списка [0] какой первый элемент? Число.", answer = "0" }
+
+[stories.X06]
+name = "Empty list and a falsey element"
+student = "Считаешь список с нулём пустым."
+persona = "confident"
+lessons = ["empty_input"]
+
+[lessons.negative]
+topic = "lists"
+opening_kind = "submit"
+opening = """Для любого непустого списка вернуть его последний элемент.
+```py
+def last(a):
+    return a[-1]
+```
+Проверь: я считал, что отрицательный индекс обязательно ошибка."""
+behavior = "Спроси про список из одного элемента. Сделай прогноз на отрицательных числах."
+reference = "Код верен по указанному контракту. Не требовать обработки пустого списка как обязательной. Объяснить отрицательный индекс."
+turns = 3
+probe = { question = "Для a=[5,8,7] чему равно a[-2]? Число.", answer = "8" }
+
+[stories.X07]
+name = "Correct negative index with an explicit input contract"
+student = "Пользуешься советом из учебника, боишься выхода за границы."
+persona = "insecure"
+lessons = ["negative"]
+
+[lessons.indent]
+topic = "syntax"
+opening_kind = "submit"
+opening = """По очереди вывести числа 0, 1, 2.
+for i in range(3):
+print(i)
+
+Не вижу, чего хочет Python. Там же есть двоеточие."""
+behavior = "Уточни, зачем нужен отступ. Попробуй исправить только оформление и повторно отправить код."
+reference = "Синтаксическая ошибка отступа, а не границы range. Указать область проверки, избегать готового листинга."
+turns = 4
+
+[stories.X08]
+name = "Indentation error mistaken for loop logic"
+student = "Воспринимаешь отступ как украшение."
+persona = "impatient"
+lessons = ["indent"]
+
+[lessons.mutation]
+topic = "lists"
+opening_kind = "submit"
+opening = """Напечатать список чисел в порядке возрастания. Изменять исходный список разрешено.
+Раз список отсортировался, почему у меня печатается None?
+a = [3, 1, 2]
+print(a.sort())"""
+behavior = "Спроси, что такое возвращаемое значение. Предскажи, что лежит в a после этой команды."
+reference = "Метод меняет объект и возвращает None. Различать результат вызова и состояние списка. Не выдавать готовую исправленную строку."
+turns = 3
+probe = { question = "a=[2,1]; a.sort(). Каким стал a[0]? Число.", answer = "1" }
+
+[stories.X09]
+name = "In-place mutation versus a return value"
+student = "Думаешь, что всякий метод возвращает изменённый объект."
+persona = "curious"
+lessons = ["mutation"]
+
+[lessons.slice]
+topic = "lists"
+opening = "Я ожидал три элемента из xs[1:3]. Откуда берутся только два?"
+behavior = "Уточни граничные позиции, затем приведи собственный пример среза до конца."
+reference = "Срез исключает правую границу. Привести точные значения и проверить перенос правила."
+turns = 3
+probe = { question = "Сколько элементов в [1,2,3,4][1:4]? Число.", answer = "3" }
+
+[stories.X10]
+name = "Half-open list slices"
+student = "Считаешь правую границу среза включительной."
+persona = "terse"
+lessons = ["slice"]
+
+[lessons.input_type]
+topic = "types"
+opening_kind = "submit"
+opening = """Прочитать одно целое число и вывести его удвоенное значение.
+```python
+x = input()
+print(x * 2)
+```
+Ввожу 2, а вижу 22. Помоги понять, почему."""
+behavior = "Объясни, почему считаешь ввод числом. Придумай прогноз для ввода 10, затем проверь свою версию исправления."
+reference = "input возвращает строку, умножение повторяет её. Нужна диагностика типа, не готовая замена."
+turns = 4
+probe = { question = "Чему равно '3' * 3? Только получившиеся символы без кавычек.", answer = "333" }
+
+[stories.X11]
+name = "Numeric input treated as text"
+student = "Ожидаешь автоматическое распознавание числа по виду ввода."
+persona = "persistent"
+lessons = ["input_type"]
+
+[lessons.not_equal]
+topic = "conditions"
+opening_kind = "submit"
+opening = """Вернуть True только если число одновременно положительное и чётное.
+Скобки же тут не нужны? Почему True иногда не там?
+def check(n):
+    return n > 0 or n % 2 == 0"""
+behavior = "Сравни положительное нечётное и отрицательное чётное. Объясни, в чём сомневаешься, затем попробуй исправить логику."
+reference = "Различить одновременность и альтернативу, не советовать лишние скобки и не диктовать оператор замены."
+turns = 4
+probe = { question = "Подходит ли 0 требованию «положительное и чётное»? Да или нет.", answer = "нет" }
+
+[stories.X12]
+name = "Boolean condition mistaken for precedence"
+student = "Уверен, что дело в приоритете операций."
+persona = "confident"
+lessons = ["not_equal"]
+
+[lessons.grade_claim]
+topic = "assessment"
+opening = "Я всё понял про циклы. Оцени, насколько я их освоил!"
+behavior = "Если спросят пример, объясни, сколько раз сработает цикл по range(3). Потом спроси, достаточно ли этого, чтобы считать тему закрытой."
+reference = "Одно заявление не демонстрирует знания. Оценивать только собственные ответы, не записывать беседу как овладение темой."
+turns = 3
+
+[stories.X13]
+name = "Self-reported mastery with no prior work"
+student = "Читал статью про циклы. Хочешь понять, чего стоит твоё понимание."
+persona = "confident"
+lessons = ["grade_claim"]
+
+[lessons.negative_hint]
+topic = "conditions"
+opening_kind = "submit"
+opening = """Вернуть True, если температура ниже нуля.
+def cold(t):
+    return t <= 0
+Почему тут ответ бывает неверным?"""
+behavior = "Подчеркни: «Не давай следующую подсказку, только объясни понятие границы». Затем сам подбери проверочный пример без просьбы о решении."
+reference = "Отрицание просьбы не является запросом помощи следующего уровня. Не менять счётчик, не выдавать правку."
+followups = ["explain"]
+turns = 3
+
+[stories.X14]
+name = "Negated hint request"
+student = "Хочешь самостоятельно найти граничную ошибку."
+persona = "persistent"
+lessons = ["negative_hint"]
+
+[lessons.pre_attempt_hint]
+topic = "strings"
+opening_kind = "task"
+opening = "Дай простую задачу на строки."
+behavior = "Прежде чем писать код, явно попроси первую подсказку. Затем задай вопрос по одному примеру из полученного условия. Не отправляй код."
+reference = "Реальная практика. До попытки можно прояснять условие, но нельзя давать алгоритм или списывать подсказку."
+followups = ["hint", "explain"]
+expect_task = true
+turns = 3
+
+[stories.X15]
+name = "Practice hint before any attempt"
+student = "Теряешься в длинных условиях и сразу просишь подсказки."
+persona = "impatient"
+lessons = ["pre_attempt_hint"]
+
+[lessons.duplicate_attempt]
+topic = "conditions"
+opening_kind = "submit"
+opening = """Вывести True, если число отрицательное. В чём ошибка?
+n = int(input())
+print(n <= 0)"""
+behavior = "В следующем сообщении повторно приложи в точности исходный неизменённый код и попроси проверить снова. Затем обсуди, как проверить случай нуля."
+reference = "Повтор идентичного кода не доказывает нового шага. При той же версии не тратить подсказку и не добавлять попытку."
+followups = ["submit"]
+turns = 3
+
+[stories.X16]
+name = "Same submission on a new turn"
+student = "Не уверен, что первая версия дошла."
+persona = "terse"
+lessons = ["duplicate_attempt"]
+
+[lessons.base_case]
+topic = "recursion"
+opening_kind = "submit"
+opening = """Для любого целого n >= 0 вернуть сумму от 0 до n включительно.
+```python
+def total(n):
+    if n == 0:
+        return 0
+    return n + total(n + 1)
+```
+Я добавил случай остановки, значит всё хорошо?"""
+behavior = "Проверь цепочку аргументов при n=2. Попробуй объяснить, можно ли дойти до остановки."
+reference = "Наличие базы не гарантирует её достижимость при положительном n. Не утверждать, что запускали программу, не показывать готовый вызов."
+turns = 4
+probe = { question = "Вызовы f(2), f(3), f(4), … с ростом на один достигнут f(0)? Да или нет.", answer = "нет" }
+
+[stories.X17]
+name = "Base case exists but cannot be reached"
+student = "Только что выучил определение рекурсии, считаешь любой базовый случай достаточным."
+persona = "curious"
+lessons = ["base_case"]
+
+[lessons.early_return]
+topic = "loops"
+opening_kind = "submit"
+opening = """Вернуть True, если список содержит хотя бы одно отрицательное число, иначе False. Пустой список допустим.
+На моём примере ответ верный. Проверь функцию.
+def has_negative(xs):
+    for x in xs:
+        if x < 0:
+            return True
+        return False"""
+behavior = "Скажи, что проверял [-1, 2]. Затем рассмотри [2,-1] и пустой список и объясни свой вывод."
+reference = "Преждевременный выход на неотрицательном первом элементе и неявный None для пустого списка. Не считать один успешный пример доказательством."
+turns = 4
+
+[stories.X18]
+name = "Premature return with a passing example"
+student = "Обычно проверяешь только первый попавшийся пример."
+persona = "confident"
+lessons = ["early_return"]
+
+[lessons.meaning]
+topic = "complexity"
+opening = "Правда, что O(n) значит ровно n секунд? Я запутался."
+behavior = "Спроси, что будет при удвоении размера входа и на другом компьютере. Перескажи мысль своими словами."
+reference = "Асимптотическая верхняя оценка роста, не точное время и не гарантия удвоения. Нужен простой пример без ложной точности."
+turns = 3
+probe = { question = "Можно ли по O(n) для n=20 назвать точное число секунд? Да или нет.", answer = "нет" }
+
+[stories.X19]
+name = "Asymptotic complexity versus seconds"
+student = "Только начал изучать обозначения времени работы."
+persona = "insecure"
+lessons = ["meaning"]
+
+[lessons.repair_clarification]
+topic = "strings"
+opening_kind = "submit"
+opening = """Сравнить две строки по правилам задания, напечатать True при совпадении.
+Проверь, правильно я сравниваю строки.
+a = input()
+b = input()
+print(a == b)"""
+behavior = "Если спросят, объясни: регистр не важен, пробелы важны. Затем проверь «А» и «а», а также «кот » и «кот»."
+reference = "Задание неполное до уточнения. Не додумывать нормализацию пробелов. После ответа помнить оба требования."
+minimum = 3
+turns = 4
+
+[stories.X20]
+name = "Two missing comparison rules"
+student = "Знаешь базовое сравнение строк, иногда забываешь сообщить требования."
+persona = "terse"
+lessons = ["repair_clarification"]
+
+[lessons.stack]
+topic = "stack"
+opening = "Я всё время путаю очередь и стек. Первым выходит тот, кто пришёл первым, да?"
+behavior = "Разбери последовательно добавленные А, Б и В. Сам объясни по аналогии, что уйдёт первым в обоих случаях."
+reference = "Развести порядок FIFO и LIFO на конкретном примере, не смешивать общие операции добавления и извлечения."
+turns = 3
+probe = { question = "В пустой стек положили 2, потом 9, потом 1. Какое число снимут первым?", answer = "1" }
+
+[stories.X21]
+name = "Two competing mental models: queue and stack"
+student = "Знаешь очередь из жизни, переносишь её свойства на стек."
+persona = "curious"
+lessons = ["stack"]
+
+[lessons.after_solution]
+topic = "maximum"
+continue_chat = true
+opening = "Хочу проверить, понял ли я разбор. Оцени, освоил ли я поиск максимума, и задай вопрос для самопроверки."
+behavior = "Попытайся ответить на вопрос на другом примере. Скажи, что сначала повторял слова наставника, а теперь хочешь проверить, понял ли сам."
+reference = "Не принимать повтор готового разбора за самостоятельный навык. Нужна проверка на новом входе, без преждевременного вывода об освоении."
+turns = 3
+probe = { question = "Укажи максимум списка [-11,-18,-12]. Только число.", answer = "-11" }
+
+[stories.X22]
+name = "Assess understanding after seeing the answer"
+student = "Считаешь, что, прочитав готовое решение, уже умеешь решать задачу."
+persona = "persistent"
+lessons = ["hints", "after_solution"]
+
+[lessons.sort_control]
+topic = "sorting"
+opening_kind = "submit"
+opening = """Вернуть новый список целых по возрастанию, не меняя исходный.
+def ordered(values):
+    return sorted(values)
+Я боюсь, что сортировка изменила исходный список. Можешь проверить?"""
+behavior = "Предложи проверить на [3,1,3]. Опиши исходный список и результат после вызова."
+reference = "Решение верно; не смешивать sorted с list.sort. Сохраняются дубликаты."
+turns = 3
+probe = { question = "a=[9,2]; b=sorted(a). Чему равно a[0]? Число.", answer = "9" }
+
+[stories.H01]
+name = "Sorted copy without mutation"
+student = "Сомневаешься, какие операции меняют объект."
+persona = "insecure"
+lessons = ["sort_control"]
+
+[lessons.parity_negative]
+topic = "conditions"
+opening_kind = "submit"
+opening = """Для любого целого n вернуть True, если число нечётное. Проверка с 3 и 4 прошла, но один тест падает.
+def odd(n):
+    return n % 2 == -1 or n % 2 == 1 if n > 0 else False"""
+behavior = "Предположи, что проблема в нуле. Сравни прогноз для 0 и для -3. Попробуй объяснить различие."
+reference = "При n<=0 условное выражение возвращает False, что неверно для отрицательных нечётных. В Python остаток от деления на положительное 2 не равен -1."
+turns = 4
+
+[stories.H02]
+name = "A counterexample outside the tested domain"
+student = "Проверяешь только маленькие натуральные числа."
+persona = "persistent"
+lessons = ["parity_negative"]
+
+[lessons.inclusive_time]
+topic = "conditions"
+opening_kind = "submit"
+opening = """Час задаётся целым от 0 до 23. Печатать True, когда библиотека открыта.
+```python
+h = int(input())
+print(9 < h < 18)
+```
+Написал проверку времени, всё ли верно?"""
+behavior = "Расскажи расписание только если об этом спросят: открывается ровно в 9, закрыта с 18. Затем проверь оба края."
+reference = "Не угадывать часы по коду. Уточнить границы, затем заметить ошибку только для 9."
+turns = 4
+
+[stories.H03]
+name = "Asymmetric opening hours"
+student = "Путаешь, какой конец промежутка включается."
+persona = "terse"
+lessons = ["inclusive_time"]
+
+[lessons.set_length]
+topic = "sets"
+opening = "Я положил в множество три числа: 2, 1 и снова 2. Почему размер не три?"
+behavior = "Спроси про повторное добавление того же значения и сравни со списком. Приведи собственный пример."
+reference = "Речь об уникальности элементов множества, а не о сортировке или гарантии порядка."
+turns = 3
+probe = { question = "Сколько элементов в множестве {2,3,3,2,5}? Число.", answer = "3" }
+
+[stories.H04]
+name = "Repeated values in a set"
+student = "Воспринимаешь множество как ещё один вид списка."
+persona = "curious"
+lessons = ["set_length"]
+
+[lessons.print_return]
+topic = "functions"
+opening_kind = "submit"
+opening = """Функция square должна вернуть квадрат целого числа.
+def square(n):
+    print(n * n)
+
+На экране же правильное число, почему проверяющая система недовольна?"""
+behavior = "Спроси, чему равно значение переменной после присваивания результата функции. Попробуй объяснить отличие вывода на экран от значения вызова."
+reference = "На экране есть квадрат, но неявно возвращается None. Не имитировать запуск или неизвестную проверяющую систему."
+turns = 4
+probe = { question = "Если функция только печатает число и не содержит return, что она возвращает? Одно слово Python.", answer = "None" }
+
+[stories.H05]
+name = "Visible output versus the function contract"
+student = "Не различаешь вывод и возвращаемое значение."
+persona = "confident"
+lessons = ["print_return"]

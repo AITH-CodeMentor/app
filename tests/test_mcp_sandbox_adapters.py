@@ -81,6 +81,58 @@ def test_search_fetches_only_matching_public_tasks_and_keeps_math(monkeypatch):
     assert "secret" not in result.problem and "<code>" not in result.problem
 
 
+def test_chat_ranking_cannot_choose_previous_or_invented_task(monkeypatch, tmp_path):
+    from code_mentor.llm import DemoMentor, Ranking
+    from code_mentor.profile import StudentProfileStore
+    from code_mentor.service import MentorService
+
+    class Ranker(DemoMentor):
+        def rank_tasks(self, payload):
+            if not payload["previous"]:
+                return Ranking(task_ids=["first"])
+            assert payload["request"] == "Дай другую задачу попроще"
+            assert set(payload["choices"]) == {"second", "third"}
+            return Ranking(task_ids=["invented", "first", "third"])
+
+    search = {"problems": {"questions": [
+        {"titleSlug": slug, "difficulty": "Easy", "topicTags": ["array"]}
+        for slug in ("first", "second", "third")
+    ]}}
+    calls = _fake_mcp(monkeypatch, responses=[
+        _response(search),
+        _response({"problem": {"titleSlug": "first", "content": "<p>Find all duplicates</p>"}}),
+        _response(search),
+        _response({"problem": {"titleSlug": "third", "content": "<p>Find the largest element</p>"}}),
+    ])
+    tasks = MCPLeetCodeTaskProvider("http://localhost/mcp", "search_problems")
+    service = MentorService(Ranker(), StudentProfileStore(tmp_path / "p.db"), task_provider=tasks)
+    service.start("chat", "me", "chat", topic="списки")
+    service.resume("chat", {"action": "message", "code": "print(2)"})
+    result = service.resume("chat", {"action": "message", "text": "Дай другую задачу попроще"})
+    assert result["hints_given"] == 0
+    assert "largest" in result["generated_task"]
+    assert [c[2]["titleSlug"] for c in calls if c[:2] == ("call_tool", "get_problem")] == ["first", "third"]
+
+
+def test_focused_search_stays_on_topic_and_filters_before_ranking(monkeypatch):
+    general = {"titleSlug": "two-sum", "title": "Two Sum", "difficulty": "Easy", "topicTags": ["array"]}
+    focused = {**general, "titleSlug": "running-sum", "title": "Running Sum"}
+    calls = _fake_mcp(monkeypatch, responses=[
+        _response({"problems": {"questions": [general]}}),
+        _response({"problems": {"questions": [
+            focused, {**focused, "titleSlug": "unrelated", "topicTags": ["tree"]},
+            {**focused, "titleSlug": "private", "isPaidOnly": True},
+        ]}}),
+        _response({"problem": {"titleSlug": "running-sum", "content": "<p>Return running sums</p>"}}),
+    ])
+    provider = MCPLeetCodeTaskProvider("http://localhost/mcp", "search_problems")
+    seen = []
+    task = provider.select_task("array", {}, keyword="Sum of array", rank=lambda ids: seen.extend(ids) or ids)
+    assert calls[3][2] == {**calls[2][2], "searchKeywords": "sum of array"}
+    assert seen == ["running-sum", "two-sum"]
+    assert task.task_id == "running-sum"
+
+
 def test_search_skips_empty_premium_content_and_retries_network_reset(monkeypatch):
     monkeypatch.setattr("code_mentor.leetcode.random.shuffle", lambda items: None)
     search = {"problems": {"questions": [

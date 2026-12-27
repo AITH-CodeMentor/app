@@ -98,6 +98,18 @@ def test_second_judge_rejection_fails_closed(simulator):
     assert "Увеличь" not in str(result["events"])
 
 
+def test_student_rule_reaches_generation_review_and_rewrite(simulator):
+    build, *_ = simulator
+    judge = JudgeSpy([rejected(), approved()])
+    graph, _ = build(llm=judge)
+    rule = "input=5, expected=5"
+    graph.simulate(start(code="# NEED_INPUT\nprint(0)"), [
+        {"extra_context": rule}, {"action": "finish", "want_chat": False, "want_extra": False},
+    ])
+    assert len(judge.generated) == len(judge.judged) == 2
+    assert all(call["student_clarifications"] == rule for call in judge.generated + judge.judged)
+
+
 def test_judge_exception_never_reveals_unreviewed_hint(simulator):
     judge = JudgeSpy([RuntimeError("Judge unavailable")])
     result = _node(simulator, judge)(_state())

@@ -26,6 +26,12 @@ def waiting_for(response: dict, interrupt_type: str) -> dict:
     return prompts[0]["value"]
 
 
+def chat_snapshot(checkpoints: Path, session: str) -> dict:
+    with SqliteSaver.from_conn_string(str(checkpoints)) as saver:
+        checkpoint = saver.get({"configurable": {"thread_id": "mentor:chat:" + session}})
+        return checkpoint["channel_values"]
+
+
 def assert_reviewed_hint(response: dict, level: int, checkpoints: Path) -> None:
     prompt = waiting_for(response, "student_action")
     assert (
@@ -45,6 +51,135 @@ def assert_reviewed_hint(response: dict, level: int, checkpoints: Path) -> None:
     assert review["checks"], review
     if review["used_fallback"]:
         assert len(review["checks"]) == 2, review
+
+
+def test_agent_conversation_and_tool_boundaries(live_api, live_checkpoints):
+    session = uuid4().hex
+    own = json_response(live_api.post("/sessions", json={
+        "session_id": session, "student_id": session, "mode": "chat",
+        "text": "Дан список чисел. Ответ true, если есть повторяющееся число, иначе false. Объясни условие.",
+    }))
+    waiting_for(own, "agent_reply")
+    for text in ("не понимаю условие, напиши понятнее",
+                 "напиши как для школьника, я не понимаю, слишком сложнло",
+                 "А если в списке [7, 7, 7], какой ответ?"):
+        result = resume(live_api, session, action="message", text=text)
+        reply = waiting_for(result, "agent_reply")["message"]
+        assert not result["hints_given"]
+        assert not re.search(r"Не удалось проверить|привести фразу|set\(|def |return ", reply, re.I), reply
+    assert re.search(r"true|верно|да\b|истин", reply, re.I), reply
+    observed = []
+    for text in ("Посмотри мой профиль, что повторить?", "Оцени мой ответ по теме списки: индекс первого элемента — 0."):
+        result = resume(live_api, session, action="message", text=text)
+        assert waiting_for(result, "agent_reply")["message"].strip()
+        values = chat_snapshot(live_checkpoints, session)
+        observed += [call["request"]["name"] for call in values["calls"]]
+    assert {"get_user_profile", "grade_user_topic"} <= set(observed), observed
+    events = json_response(live_api.get(f"/students/{session}/profile"))["events"]
+    assert events[-1]["payload"]["source"] == "grade_user_topic"
+    assert events[-1]["type"] == "demonstrated_understanding"
+
+
+def test_chat_remembers_volunteered_misconception_and_correction_in_new_session(live_api):
+    student, session = uuid4().hex, uuid4().hex
+
+    def profile():
+        return json_response(live_api.get(f"/students/{student}/profile"))
+
+    first = json_response(live_api.post("/sessions", json={
+        "student_id": student, "session_id": session, "mode": "chat",
+        "text": "Напечатать все числа от 1 до 5 включительно.\nfor i in range(1, 5):\n    print(i)\nПочему пятёрка не выводится?",
+    }))
+    concept = profile()["events"][0]["concept"]
+    message = {
+        "action": "message", "turn_id": "confusion",
+        "text": "Можешь объяснить, почему правая граница `range(1, 5)` не включается? Я думал, что обе границы входят.",
+    }
+    explanation = resume(live_api, session, **message)
+    assert explanation["hints_given"] == first["hints_given"]
+    before = profile()
+    gap = before["events"][-1]
+    assert gap["type"] == "reported_misconception" and gap["concept"] == concept
+    assert re.search(r"включ|вход|входи|обе", gap["payload"]["observation"], re.I)
+    assert resume(live_api, session, **message) == explanation and profile() == before
+    fixed = resume(live_api, session, action="message",
+                   text="Теперь я остановлюсь перед шестёркой.\nfor i in range(1, 6):\n    print(i)")
+    assert fixed["hints_given"] == 0
+    after = profile()
+    assert after["possible_difficulties"] == {concept: 1}
+    progress = after["learning_progress"][concept]
+    assert progress["last_difficulty"] == gap["payload"]["observation"]
+    assert progress["last_correction"]
+    recall = json_response(live_api.post("/sessions", json={
+        "student_id": student, "session_id": uuid4().hex, "mode": "chat",
+        "text": "Напомни, что я сначала понимал неверно и что потом смог сделать сам?",
+    }))
+    reply = waiting_for(recall, "agent_reply")["message"]
+    assert "range" in reply and re.search(r"границ|включ|вход", reply, re.I), reply
+    assert profile() == after
+    assert live_api.delete(f"/sessions/{session}", params={"student_id": student}).status_code == 204
+    assert not profile()["learning_progress"]
+
+
+def test_chat_discusses_a_replacement_line_before_reviewing_the_full_revision(live_api, live_checkpoints):
+    session = uuid4().hex
+    original = "xs = [2, 4, 8]\nprint(xs[2])"
+    json_response(live_api.post("/sessions", json={
+        "session_id": session, "student_id": session, "mode": "chat",
+        "text": f"Вывести второй элемент списка [2, 4, 8]. Почему получается другое число?\n{original}",
+    }))
+    second = resume(live_api, session, action="message",
+                    text="Дай ещё подсказку: как соотносятся индекс элемента и его номер в списке?")
+    assert second["hints_given"] == 2
+    discussion = resume(
+        live_api, session, action="message",
+        text="У следующего элемента индекс 1. Значит, чтобы вывести второй элемент, "
+             "нужно написать `print(xs[1])`.",
+    )
+    state = chat_snapshot(live_checkpoints, session)
+    assert state["submission"] == original and state["lesson"]["attempt"] == 1
+    assert discussion["hints_given"] == 2
+    assert not any(c["request"]["name"] == "review_code" for c in state["calls"])
+    revised = "xs = [2, 4, 8]\nprint(xs[1])"
+    accepted = resume(live_api, session, action="message",
+                      text=f"Вот исправленный код:\n```python\n{revised}\n```")
+    state = chat_snapshot(live_checkpoints, session)
+    assert state["submission"] == revised and state["lesson"]["attempt"] == 2
+    assert not accepted["hints_given"] and state["calls"][0]["result"]["grade"] == "correct"
+    profile = json_response(live_api.get(f"/students/{session}/profile"))
+    assert len(profile["possible_difficulties"]) == 1
+
+
+def test_chat_solution_requires_three_reviewed_hints_and_explicit_request(live_api, live_checkpoints):
+    session = uuid4().hex
+    initial = json_response(live_api.post("/sessions", json={
+        "session_id": session, "student_id": session, "mode": "chat",
+        "text": "Напечатать числа от 1 до 5 включительно.\nprint(*range(1, 5))",
+    }))
+    request = "Покажи полное решение."
+    for level in range(1, 4):
+        response = initial if level == 1 else resume(live_api, session, action="message", text="Дай ещё подсказку.")
+        lesson = chat_snapshot(live_checkpoints, session)["lesson"]
+        assert lesson["hints_given"] == response["hints_given"] == level
+        assert lesson["hint_review"]["approved"] or lesson["hint_review"]["used_fallback"]
+        assert waiting_for(response, "agent_reply")["message"] == lesson["hint_text"]
+        assert not re.search(r"range\s*\(\s*1\s*,\s*6", lesson["hint_text"])
+        if level == 1:
+            early = resume(live_api, session, action="message", text=request)
+            assert early["hints_given"] == 1
+            assert not re.search(r"range\s*\(\s*1\s*,\s*6", waiting_for(early, "agent_reply")["message"])
+            assert not chat_snapshot(live_checkpoints, session)["lesson"].get("full_solution_text")
+    final = resume(live_api, session, action="message", text=request, turn_id="final")
+    state = chat_snapshot(live_checkpoints, session)
+    assert state["stage"] == "finished"
+    assert state["calls"][-1]["request"]["name"] == "get_solution"
+    assert waiting_for(final, "agent_reply")["message"] == state["lesson"]["full_solution_text"]
+    assert final == resume(live_api, session, action="message", text=request, turn_id="final")
+    events = json_response(live_api.get(f"/students/{session}/profile"))["events"]
+    assert [event["type"] for event in events] == ["suspected_gap", *["hint_received"] * 3, "solution_received"]
+    assert events[-1]["payload"]["grade"] in {"incorrect", "partial"}
+    assert live_api.delete(f"/sessions/{session}", params={"student_id": session}).status_code == 204
+    assert not json_response(live_api.get(f"/students/{session}/profile"))["events"]
 
 
 def test_own_code_review_and_finish(live_api: httpx.Client, live_checkpoints: Path):

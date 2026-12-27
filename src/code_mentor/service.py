@@ -7,6 +7,8 @@ from typing import Any
 
 from langgraph.types import Command
 
+from . import tracing
+from .agent import CHAT_PREFIX, PREFIX, Tutor
 from .graph import make_graph
 from .llm import DemoMentor, OpenAIMentor
 from .profile import StudentProfileStore
@@ -15,11 +17,18 @@ from .tasks import (MCPLeetCodeTaskProvider, DemoTaskProvider,
                     UnconfiguredLeetCodeTaskProvider)
 
 
+def auth_mode(settings):
+    mode = settings.get("CODE_MENTOR_AUTH", "api" if settings.get("OPENAI_API_KEY") else "chatgpt")
+    if mode not in {"api", "chatgpt"}:
+        raise RuntimeError("CODE_MENTOR_AUTH must be chatgpt or api")
+    return mode
+
+
 def real_mentor() -> OpenAIMentor:
-    if model := os.getenv("CODE_MENTOR_OPENCODE_MODEL"):
-        return OpenAIMentor(opencode_model=model)
+    if auth_mode(os.environ) == "chatgpt":
+        return OpenAIMentor(model=os.getenv("CODE_MENTOR_CHATGPT_MODEL") or "gpt-6-luna", chatgpt=True)
     if not os.getenv("OPENAI_API_KEY"):
-        raise RuntimeError("Set OPENAI_API_KEY or CODE_MENTOR_OPENCODE_MODEL for real mode")
+        raise RuntimeError("Set OPENAI_API_KEY for CODE_MENTOR_AUTH=api")
     max_tokens = os.getenv("OPENAI_MAX_TOKENS")
     return OpenAIMentor(
         model=os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
@@ -51,6 +60,9 @@ class MentorService:
     def __init__(self, llm, profiles, runner=None, checkpointer=None, task_provider=None):
         self.graph = make_graph(llm, profiles, runner, checkpointer=checkpointer,
                                 task_provider=task_provider)
+        self.tracer = tracing.configure()
+        self.tutor = Tutor(llm, profiles, self.graph.checkpointer, runner=runner,
+                           task_provider=task_provider, tracer=self.tracer)
         self.profiles = profiles
         self._session_locks = tuple(Lock() for _ in range(64))
 
@@ -59,16 +71,21 @@ class MentorService:
         return {"configurable": {"thread_id": thread_id}}
 
     def _session_lock(self, session_id: str):
+        if session_id.startswith(PREFIX):
+            raise ValueError("Reserved session ID")
         return self._session_locks[hash(session_id) % len(self._session_locks)]
 
     def start(self, session_id: str, student_id: str, mode: str = "",
               topic: str = "", problem: str = "", code: str = "",
-              question: str = "", tests: list[dict[str, str]] | None = None):
-        """mode = 'own' or 'practice'; omit it to pause at start_question."""
+              question: str = "", tests: list[dict[str, str]] | None = None,
+              *, text: str | None = None, attachment: str = ""):
+        """Chat uses the tutor. Own and practice are structured workflow sessions."""
         if not session_id or not student_id:
             raise ValueError("session_id and student_id are required")
-        if mode and mode not in {"own", "practice"}:
-            raise ValueError("mode must be 'own' or 'practice'")
+        if mode and mode not in {"own", "practice", "chat"}:
+            raise ValueError("mode must be 'own', 'practice' or 'chat'")
+        if (text is not None or attachment) and (mode != "chat" or question or problem or code):
+            raise ValueError("Для чата пришли одно сообщение text и, при необходимости, файл attachment.")
         initial = {"session_id": session_id, "student_id": student_id,
                    "entry_mode": mode, "task_concept": topic,
                    "case_received": bool(problem or code),
@@ -78,22 +95,57 @@ class MentorService:
         config = self.config(session_id)
         with self._session_lock(session_id):
             owner = self.graph.get_state(config).values.get("student_id")
+            if self.tutor.state(session_id) or (mode == "chat" and owner is not None):
+                raise ValueError("Session ID is already in use")
+            if mode == "chat":
+                return self.tutor.turn(session_id, student_id, text if text is not None else question,
+                                       code, topic, problem=problem, attachment=attachment)
             if owner is not None and owner != student_id:
                 raise ValueError("Session ID is already in use")
-            result = self.graph.invoke(initial, config=config)
-            return self.present(result, session_id)
+            inputs = {"question": question, "topic": topic, "problem": problem, "code": code}
+            return self._workflow(initial, config, mode, session_id, student_id, inputs)
 
     def resume(self, session_id: str, answer: Any):
         config = self.config(session_id)
         with self._session_lock(session_id):
+            if chat := self.tutor.state(session_id):
+                if not isinstance(answer, dict) or answer.get("action") != "message":
+                    raise ValueError("Ожидается сообщение.")
+                return self.tutor.turn(session_id, chat["student_id"], answer.get("text", ""),
+                                       answer.get("code", ""), attachment=answer.get("attachment", ""),
+                                       turn_id=answer.get("turn_id"))
             state = self.graph.get_state(config)
             if not state.next:
                 raise ValueError("Session is not waiting for an answer (or has ended)")
-            result = self.graph.invoke(Command(resume=answer), config=config)
-            return self.present(result, session_id)
+            inputs = answer if isinstance(answer, dict) else {"answer": answer}
+            return self._workflow(Command(resume=answer), config, state.values.get("entry_mode"),
+                                  session_id, state.values["student_id"], inputs)
+
+    def _workflow(self, data, config, mode, session_id, student_id, inputs):
+        fields = ("question", "text", "topic", "problem", "code", "action", "choice", "extra_context", "answer")
+        visible = {key: inputs[key] for key in fields if inputs.get(key)}
+        with tracing.turn(
+            self.tracer, config, mode or "workflow", session_id, student_id, visible, profiles=self.profiles
+        ) as trace:
+            result = self.graph.invoke(data, config=trace.config)
+            response = self.present(result, session_id)
+            prompt = next((p["value"] for p in response["waiting_for"]), {})
+            reply = "\n".join(filter(None, (prompt.get("problem"), prompt.get("message"),
+                                           prompt.get("question"), prompt.get("hint"), response["full_solution"])))
+            trace.reply(reply or response["final_status"], status=response["status"])
+            return response
 
     def delete_session(self, session_id: str, student_id: str) -> bool:
         with self._session_lock(session_id):
+            if chat := self.tutor.state(session_id):
+                if chat["student_id"] != student_id:
+                    return False
+                for thread in chat.get("workflow_ids", []):
+                    self.profiles.delete_session(thread, student_id)
+                    self.graph.checkpointer.delete_thread(thread)
+                self.profiles.delete_session(CHAT_PREFIX + session_id, student_id)
+                self.graph.checkpointer.delete_thread(CHAT_PREFIX + session_id)
+                return True
             state = self.graph.get_state(self.config(session_id))
             if state.values and state.values.get("student_id") != student_id:
                 return False

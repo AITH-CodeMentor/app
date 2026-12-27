@@ -1,4 +1,4 @@
-import { chatAnswer, controls, fields, mentorMessages, studentMessage, topics } from "./workflow.js?v=tutoring";
+import { chatAnswer, controls, fields, mentorMessages, topics } from "./workflow.js?v=tutoring";
 
 const $ = (selector) => document.querySelector(selector);
 const element = (tag, text, className) => {
@@ -302,7 +302,7 @@ function openChat(chat) {
 }
 
 function makeChat(topic, initial) {
-  const title = topic || (initial.problem || initial.text)?.trim().replace(/\s+/g, " ").slice(0, 55) || "Своя задача";
+  const title = topic || initial.text?.trim().replace(/\s+/g, " ").slice(0, 55) || "Своя задача";
   const chat = { id: newId(), title, topic, initial, updated: Date.now(), messages: [] };
   save(chat);
   openChat(chat);
@@ -314,7 +314,9 @@ function renderThread(messages) {
   for (const message of messages) {
     const row = element("div", "", message.mine ? "turn mine" : "turn");
     const text = message.mine ? message.text : message.text.replace(/^Подсказка \d+ из \d+\n\n/, "");
-    const bubble = element("div", text, "bubble");
+    const bubble = element("div", "", "bubble");
+    const blocks = text.split(/^```(?:python|py)?[ \t]*\n([\s\S]*?)\n```[ \t]*$/gim);
+    blocks.forEach((part, i) => bubble.append(i % 2 ? element("pre", part) : part));
     if (message.filename) bubble.append(element("div", message.filename, "filename"));
     if (message.code) bubble.append(element("pre", message.code));
     row.append(element("div", message.mine ? "Ты" : "CodeMentor", "speaker"), bubble);
@@ -417,7 +419,7 @@ function renderComposer(chat, prompt, placeholder) {
       setStatus(chatStatus, error, true);
       return;
     }
-    void send(chat, answer, "", draft.filename, input.value);
+    void send(chat, answer, "", draft.filename);
   });
   composerSlot.append(form);
   resizeInput();
@@ -482,13 +484,12 @@ function attachFile(form, draft, status, changed, canSubmit = () => true) {
   return display;
 }
 
-async function send(chat, answer, label, filename, messageText) {
+async function send(chat, answer, label, filename) {
   if (busy.has(chat.id) || deleting.has(chat.id)) return;
-  const attachment = filename || chat.initial.filename;
-  const rawMessage = messageText ?? chat.initial.messageText;
-  const message = rawMessage === undefined
-    ? studentMessage(answer || chat.initial, label, attachment)
-    : { mine: true, text: rawMessage, filename: attachment, code: attachment ? (answer || chat.initial).code : "" };
+  const input = answer || chat.initial;
+  const text = input.messageText ?? input.text ?? "";
+  const attachment = input.attachment ?? (input.filename ? input.code : undefined);
+  const message = { mine: true, text: label || text, filename: filename || input.filename, code: attachment };
   const outgoing = message.text || message.code ? message : null;
   busy.set(chat.id, outgoing);
   notices.delete(chat.id);
@@ -511,6 +512,10 @@ async function send(chat, answer, label, filename, messageText) {
       if (!answer && chat.sessionId) await deleteSession(chat.sessionId);
       if (!currentChat(chat.id)) return;
       const sessionId = answer ? chat.result.session_id : newId();
+      const agentTurn = answer && chat.result.waiting_for[0]?.value.type === "agent_reply";
+      if (agentTurn && (!chat.retryTurn || chat.retryTurn.payload !== JSON.stringify(answer))) {
+        chat.retryTurn = { id: newId(), payload: JSON.stringify(answer) };
+      }
       if (!answer) chat.sessionId = sessionId;
       chat.pending = true;
       chat.version = newId();
@@ -520,23 +525,17 @@ async function send(chat, answer, label, filename, messageText) {
       });
       let result;
       if (answer) {
-        result = await resume(answer);
+        result = await resume(agentTurn ? { ...answer, turn_id: chat.retryTurn.id } : answer);
       } else {
         result = await request("sessions", {
           method: "POST",
           body: {
             session_id: sessionId,
             student_id: profile.id,
-            mode: chat.topic ? "practice" : "own",
-            topic: chat.topic,
-            problem: chat.initial.problem || "",
-            code: chat.initial.code || "",
-            question: chat.initial.question || "",
+            mode: "chat",
+            ...(chat.topic ? { topic: chat.topic } : { text, attachment }),
           },
         });
-        if (chat.initial.action === "message" && result.waiting_for[0]?.value.type === "student_case") {
-          result = await resume({ action: "message", text: chat.initial.text });
-        }
       }
       if (!currentChat(chat.id)) return;
       if (result.session_id !== sessionId || !Array.isArray(result.waiting_for)) {
@@ -547,6 +546,7 @@ async function send(chat, answer, label, filename, messageText) {
       const { session_id, status, waiting_for, full_solution } = result;
       chat.result = { session_id, status, waiting_for, full_solution };
       delete chat.sessionId;
+      delete chat.retryTurn;
       chat.initial = {};
       if (answer && !label) {
         drafts.delete(chat.id);
@@ -558,7 +558,7 @@ async function send(chat, answer, label, filename, messageText) {
     } catch (error) {
       if (!currentChat(chat.id)) return;
       const text = error instanceof APIError ? error.message : offlineMessage;
-      if (!answer || error.status === 422) chat.pending = false;
+      if (!answer || chat.retryTurn || error.status === 422 || error.status === 400) chat.pending = false;
       notices.set(chat.id, { text: chat.pending ? `${text} ${uncertainMessage}` : text });
       save(chat);
     }
@@ -590,7 +590,7 @@ homeForm.addEventListener("submit", (event) => {
     setStatus(homeStatus, error, true);
     return;
   }
-  makeChat("", { ...answer, filename: homeDraft.filename, messageText });
+  makeChat("", { ...answer, filename: homeDraft.filename });
   homeForm.reset();
   delete homeDraft.code;
   delete homeDraft.filename;
@@ -627,7 +627,7 @@ for (const dialog of [drawer, profileDialog]) {
   });
 }
 $("#new-chat").addEventListener("click", () => openHome(true));
-$("#open-own").addEventListener("click", () => makeChat("", {}));
+$("#open-own").addEventListener("click", () => openHome(true));
 $(".logo").addEventListener("click", (event) => {
   event.preventDefault();
   openHome(true);
@@ -646,8 +646,34 @@ account.addEventListener("click", async () => {
     const formatter = new Intl.NumberFormat("ru");
     stats.replaceChildren(
       element("div", `Недавних учебных событий: ${formatter.format(evidence.events.length)}`),
-      element("div", `Недавних реплик в обсуждениях: ${formatter.format(evidence.recent_chat.length)}`),
     );
+    const labels = {
+      self_report: "Со слов ученика",
+      ungraded_revision: "Изменение до уточнения условия",
+      suspected_gap: "Возможное затруднение",
+      reported_misconception: "Затруднение из разговора",
+      partial_understanding: "Частичное понимание",
+      demonstrated_understanding: "Что получилось",
+      corrected_attempt: "Исправленная попытка",
+    };
+    const observations = evidence.events.filter(e => labels[e.type] && e.payload.observation);
+    for (const { type, payload } of observations.slice(-5).reverse()) {
+      const item = element("p");
+      if (payload.correction) {
+        item.append(element("strong", "Исправлено: "), payload.correction, element("br"));
+      }
+      if (payload.application) {
+        item.append(element("strong", "Применено на практике: "), payload.application, element("br"));
+      }
+      if (payload.reported_difficulty) {
+        item.append(element("strong", "Вопрос к попытке: "), payload.reported_difficulty, element("br"));
+      }
+      const label = type === "suspected_gap" && payload.issue === "syntax_error"
+        ? "Ошибка синтаксиса"
+        : labels[type];
+      item.append(element("strong", `${label}: `), payload.observation);
+      stats.append(item);
+    }
     if (evidence.note) stats.append(element("p", evidence.note));
   } catch {
     setStatus(stats, "Не удалось загрузить учебные наблюдения.", true);

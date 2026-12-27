@@ -100,13 +100,16 @@ EDGE_SPEC = [
 
 
 
-def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
-               sandbox: Sandbox | None = None, checkpointer: Any = None,
-               task_provider: TaskProvider | None = None):
+def revision_context(s):
+    if s.get("clarifying") or not s.get("previous_question") or not s.get("previous_code"):
+        return {}
+    return {"previous_question": s["previous_question"], "previous_code": s["previous_code"]}
+
+
+def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
+               sandbox: Sandbox | None = None, task_provider: TaskProvider | None = None):
     runner = sandbox or DisabledSandbox()
     tasks = task_provider or UnconfiguredLeetCodeTaskProvider()
-    cp = checkpointer if checkpointer is not None else InMemorySaver()
-    graph = StateGraph(MentorState)
 
     def start_question(s: MentorState) -> dict[str, Any]:
         """Вопрос студенту на схеме. Python маршрутизирует выбор, LLM не нужен."""
@@ -146,6 +149,7 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
             "events": stored.get("events", []),
             "recent_chat": stored.get("recent_chat", []),
             "possible_difficulties": stored.get("possible_difficulties", {}),
+            "learning_progress": stored.get("learning_progress", {}),
             "recorded_observations_note": stored.get("note", ""),
             "requested_topic": s.get("task_concept", ""),
         })
@@ -238,9 +242,12 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
                 hypothesis=f"Ошибка синтаксиса: {syn}", issue_key="syntax_error", concept="python_syntax",
                 evidence="ast.parse обнаружил SyntaxError; программа не выполнялась.")
         else:
-            diag = llm.diagnose({"problem": s.get("problem", ""), "code": s.get("code", ""),
+            payload = {**revision_context(s), "problem": s.get("problem", ""), "code": s.get("code", ""),
                 "question": s.get("question", ""), "profile": s.get("profile", {}),
-                "execution": s.get("execution", {}), "extra_context": s.get("extra_context", "")})
+                "execution": s.get("execution", {}), "extra_context": s.get("extra_context", "")}
+            if s.get("clarifying") and s.get("previous_code") and s.get("previous_code") != s.get("code"):
+                payload["previous_code"] = s.get("previous_code")
+            diag = llm.diagnose(payload)
         return {"diagnosis": diag.model_dump(), "context_changed": False}
 
     def enough_data(s: MentorState) -> dict[str, Any]:
@@ -345,6 +352,7 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
             hyp = dict(s["knowledge_hypothesis"])
         else:
             result = llm.form_hypothesis({
+                **revision_context(s),
                 "problem": s.get("problem", ""), "student_code": s.get("code", ""),
                 "question": s.get("question", ""), "diagnosis": diag,
                 "execution": s.get("execution", {}),
@@ -352,6 +360,8 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
                 "extra_context": s.get("extra_context", ""),
             })
             hyp = result.model_dump()
+        if diag.get("issue_key") == "syntax_error":
+            hyp.update(issue_key=diag["issue_key"], concept=diag["concept"])
         issue = hyp.get("issue_key") or diag.get("issue_key") or "unknown"
         updated_diag = {**diag, "hypothesis": hyp.get("technical_cause", ""),
                         "issue_key": issue,
@@ -371,6 +381,8 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
         level = min(MAX_HINTS, s.get("hints_given", 0) + 1)
         reply = llm.hint({"level": level, "problem": s.get("problem", ""),
             "student_code": s.get("code", ""), "diagnosis": s.get("diagnosis", {}),
+            "confirmed_correction": s.get("confirmed_correction", ""),
+            "student_clarifications": s.get("student_clarifications", ""),
             "tutoring_history": s.get("tutoring_history", []),
             "knowledge_hypothesis": s.get("knowledge_hypothesis", {}),
             "previous_hints": [x.get("hint", "") for x in s.get("events", []) if x.get("kind") == "hint"],
@@ -390,6 +402,8 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
             "problem": s.get("problem", ""),
             "student_code": s.get("code", ""),
             "student_question": s.get("question", ""),
+            "confirmed_correction": s.get("confirmed_correction", ""),
+            "student_clarifications": s.get("student_clarifications", ""),
             "hint_level": level,
             "tutoring_history": s.get("tutoring_history", []),
             "diagnosis": s.get("diagnosis", {}),
@@ -398,11 +412,13 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
                                if x.get("kind") == "hint"],
         }
         approved_hint, review_history, fallback_reason = reviewed_text(
-            llm, base, candidate, lambda data: llm.hint({**data, "level": level}).hint
+            llm, base, candidate, lambda data: llm.hint({**data, "level": level, "profile": s.get("profile", {})}).hint
         )
         any_leak = any(check["leaks_solution"] for check in review_history)
         used_fallback = not bool(approved_hint)
-        text = approved_hint if approved_hint else safe_fallback(level)
+        text = approved_hint or safe_fallback(
+            level, code=s.get("code", ""), corrected=bool(s.get("confirmed_correction"))
+        )
         events = list(s.get("events", []))
         events.append({"kind": "hint", "level": level,
                        "hint": text, "leak": any_leak,
@@ -425,6 +441,7 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
             "diagnosis": s.get("analysis_diagnosis") or s.get("diagnosis", {}),
             "execution": s.get("execution", {}),
             "hints_given": s.get("hints_given", 0),
+            **({"profile": s["profile"], "assessment": s["assessment"]} if s.get("assessment") else {}),
         })
         return {"full_solution_text": answer.explanation + "\n" + answer.corrected_code,
                 "final_status": "full_solution_given"}
@@ -585,6 +602,10 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
         """
         concept = s.get("task_concept", "python_basics")
         task = tasks.select_task(concept=concept, profile=s.get("profile", {}))
+        return compose_assignment(s, task)
+
+    def compose_assignment(s, task):
+        concept = s.get("task_concept", "python_basics")
         if not task.problem.strip():
             raise ValueError("MCP вернул пустое условие задачи")
         prepared = llm.compose_assignment({
@@ -610,26 +631,36 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
                 "knowledge_hypothesis": {}, "hypothesis_version": "",
                 "full_solution_text": "", "final_status": ""}
 
-    implementations = locals()
+    return {name: fn for name, fn in locals().items()
+            if name in BLOCK_LABELS or name.startswith("route_")
+            or name in {"compose_assignment", "record_action"}}
+
+
+def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
+               sandbox: Sandbox | None = None, checkpointer: Any = None,
+               task_provider: TaskProvider | None = None):
+    cp = checkpointer if checkpointer is not None else InMemorySaver()
+    graph = StateGraph(MentorState)
+    implementations = bind_steps(llm, profiles, sandbox, task_provider)
     for key in BLOCK_LABELS:
         graph.add_node(key, implementations[key])
 
     graph.add_edge(START, "start_question")
-    graph.add_conditional_edges("start_question", route_start,
+    graph.add_conditional_edges("start_question", implementations["route_start"],
                                 {"student_input": "student_input", "practice_profile": "practice_profile"})
     graph.add_edge("practice_profile", "generate_assignment")
     graph.add_edge("student_input", "load_profile")
     graph.add_edge("load_profile", "analyze_solution")
     graph.add_edge("analyze_solution", "enough_data")
-    graph.add_conditional_edges("enough_data", route_enough,
+    graph.add_conditional_edges("enough_data", implementations["route_enough"],
         {"need_run": "need_run", "clarify_student": "clarify_student"})
     graph.add_edge("clarify_student", "enough_data")
-    graph.add_conditional_edges("need_run", route_run,
+    graph.add_conditional_edges("need_run", implementations["route_run"],
         {"isolated_run": "isolated_run", "fix_hypothesis": "fix_hypothesis"})
-    graph.add_conditional_edges("isolated_run", route_run_outcome,
+    graph.add_conditional_edges("isolated_run", implementations["route_run_outcome"],
         {"crashed": "crashed", "execution_result": "execution_result"})
     graph.add_edge("crashed", "analyze_error")
-    graph.add_conditional_edges("analyze_error", route_error,
+    graph.add_conditional_edges("analyze_error", implementations["route_error"],
         {"logic_error": "logic_error", "container_error": "container_error"})
     graph.add_edge("logic_error", "enrich_context")
     graph.add_edge("enrich_context", "enough_data")
@@ -637,20 +668,20 @@ def make_graph(llm: MentorLLM, profiles: StudentProfileStore,
     graph.add_edge("save_audit", "error_exit")
     graph.add_edge("error_exit", END)
     graph.add_edge("execution_result", "analyze_solution")
-    graph.add_conditional_edges("fix_hypothesis", route_hint_budget,
+    graph.add_conditional_edges("fix_hypothesis", implementations["route_hint_budget"],
         {"current_hint": "current_hint", "full_solution": "full_solution"})
     graph.add_edge("current_hint", "check_hint_leak")
     graph.add_edge("check_hint_leak", "student_actions")
-    graph.add_conditional_edges("student_actions", route_action, {
+    graph.add_conditional_edges("student_actions", implementations["route_action"], {
         "new_attempt": "new_attempt", "requests_hint": "requests_hint", "finishes": "finishes"})
     graph.add_edge("new_attempt", "load_profile")
     graph.add_edge("requests_hint", "fix_hypothesis")
     graph.add_edge("full_solution", "finishes")
     graph.add_edge("finishes", "wants_free_dialogue")
-    graph.add_conditional_edges("wants_free_dialogue", route_free_dialogue,
+    graph.add_conditional_edges("wants_free_dialogue", implementations["route_free_dialogue"],
         {"knowledge_dialogue": "knowledge_dialogue", "wants_extra": "wants_extra"})
     graph.add_edge("knowledge_dialogue", "wants_extra")
-    graph.add_conditional_edges("wants_extra", route_extra,
+    graph.add_conditional_edges("wants_extra", implementations["route_extra"],
         {"extra_assignment": "extra_assignment", END: END})
     graph.add_edge("extra_assignment", "generate_assignment")
     graph.add_edge("generate_assignment", "student_input")

@@ -12,6 +12,8 @@ Code Mentor is a Python 3.11+ tutoring backend. Its LangGraph workflow implement
 
 For the tutoring graph, this includes adding, removing, or renaming a node; adding, removing, or redirecting an edge; and changing a branch condition or a node’s responsibility. Name the affected node IDs and show each affected transition as `source → destination`. A general feature request or a passing test is not approval.
 
+The approved `dev` web chat (`mode=chat`) uses an outer graph in `src/code_mentor/agent.py`: `START → compact`, `compact → model`, `model → tools` on a tool call, `tools → commit_profile → compact` with evidence, `tools → compact` otherwise, `model → END` on a reply. The seven independent tools are `get_user_profile`, `grade_user_topic`, `pick_task`, `review_code`, `get_hint`, `get_solution` and `run_code`. The model decides whether to request a hint after review. `own` and `practice` still use the original 30-node graph. Keep the active task, submission and hint count separate from compacted dialogue.
+
 ## STRUCTURE
 ```text
 docs/             Original diagram, its render, the node-role mapping, and edge transcription
@@ -64,4 +66,4 @@ python -m pytest -q tests/test_scheme_static.py tests/test_wiring_offline.py
 ```
 
 ## NOTES
-The demo constructs its own mock adapters. The API defaults to real mode and requires `OPENAI_API_KEY`; real practice also needs `CODE_MENTOR_MCP_URL` and `CODE_MENTOR_MCP_TOOL`. The MCP server is not bundled.
+The demo constructs its own mock adapters. The API defaults to real mode. Set `CODE_MENTOR_AUTH=chatgpt` and use `python -m code_mentor.chatgpt` for local browser sign-in, or set `CODE_MENTOR_AUTH=api` and `OPENAI_API_KEY`. Real practice also needs `CODE_MENTOR_MCP_URL` and `CODE_MENTOR_MCP_TOOL`. The MCP server is not bundled.

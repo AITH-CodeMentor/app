@@ -1,0 +1,293 @@
+import os
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from code_mentor import tracing
+from code_mentor.api import app
+from code_mentor.llm import HintOutput, HintReviewOutput
+from code_mentor.rules import safe_fallback
+from evals.synthetic.schema import Action
+from evals.synthetic.simulator import send
+
+mlflow = pytest.importorskip("mlflow")
+
+
+@pytest.fixture
+def settings(tmp_path):
+    previous_uri = mlflow.get_tracking_uri()
+    with patch.dict(
+        os.environ,
+        CODE_MENTOR_TRACING="1",
+        CODE_MENTOR_MODE="mock",
+        CODE_MENTOR_DOCKER="0",
+        CODE_MENTOR_CHECKPOINT_DB=str(tmp_path / "chat.db"),
+        CODE_MENTOR_PROFILE_DB=str(tmp_path / "profiles.db"),
+        MLFLOW_TRACKING_URI=(tmp_path / "traces").as_uri(),
+        MLFLOW_EXPERIMENT_NAME="test-mentor",
+        MLFLOW_ALLOW_FILE_STORE="true",
+    ):
+        try:
+            yield
+        finally:
+            mlflow.set_tracking_uri(previous_uri)
+
+
+def snapshot(trace):
+    (root,) = [s for s in trace.data.spans if not s.parent_id]
+    (span,) = [s for s in trace.data.spans if s.name == "profile_snapshot"]
+    assert span.parent_id == root.span_id
+    assert all(s.end_time_ns <= span.start_time_ns for s in trace.data.spans if s not in (root, span))
+    assert span.end_time_ns <= root.end_time_ns
+    return span.outputs
+
+
+def test_audit_catches_wrong_exercise_and_program_even_when_chat_text_matches():
+    from evals.synthetic.audit import Audit
+
+    program = "print(2 + 3)"
+    question = f"Сложить покупки.\n{program}"
+    task = "Сложить покупки."
+    turn = SimpleNamespace(session="chat", action=Action(kind="submit", text=question))
+    review = SimpleNamespace(
+        name="review_code",
+        span_id="review",
+        inputs={"code": program, "problem": task, "different_task": True},
+    )
+    flow = SimpleNamespace(
+        parent_id="review",
+        name="subflow.review_code",
+        inputs={"incoming_code": program, "problem": "Найти частоты."},
+    )
+    report = Audit()
+    report.check_program("case", turn, review, [flow])
+    assert report.counts["verbatim_selection"] == 1
+    assert [issue for _, issue in report.mismatches] == ["different task used stale context"]
+    flow.inputs.update(problem=task, incoming_code="print(5)")
+    report = Audit()
+    report.check_program("case", turn, review, [flow])
+    assert [issue for _, issue in report.mismatches] == ["program not verbatim"]
+
+
+def test_parallel_synthetic_turns_have_one_trace_each_with_separate_review_and_hint(settings):
+    def submit(case):
+        student, session = f"student-{case}", f"chat-{case}"
+        tags = {"run": "run 1", "story": "S01", "case": case, "lesson": 1}
+        first = send(
+            client,
+            student,
+            session,
+            Action(kind="submit", text=f"Вывести 42. Где ошибка?\nprint({case})"),
+            True,
+            1,
+            False,
+            tags,
+        )
+        second = send(
+            client,
+            student,
+            session,
+            Action(kind="hint", text="Дай подсказку"),
+            False,
+            2,
+            True,
+            tags,
+        )
+        return first, second
+
+    with TestClient(app) as client, ThreadPoolExecutor(max_workers=2) as pool:
+        pairs = list(pool.map(submit, ["1", "2"]))
+    traces = mlflow.search_traces(locations=[os.environ["MLFLOW_EXPERIMENT_ID"]], return_type="list")
+    by_id = {t.info.trace_id: t for t in traces}
+    assert len(by_id) == 4
+    for case, pair in zip(["1", "2"], pairs):
+        for turn, profile in pair:
+            trace = by_id[turn.mlflow_trace_id]
+            assert trace.info.trace_metadata["mlflow.trace.session"] == turn.session
+            assert trace.info.trace_metadata["mlflow.trace.user"] == f"student-{case}"
+            assert trace.info.tags["source"] == "synthetic"
+            assert trace.info.tags["eval.run"] == "run 1"
+            assert trace.info.tags["eval.case"] == case
+            assert trace.info.tags["eval.turn"] == str(turn.number)
+            assert "eval.move" not in trace.info.tags
+            assert trace.info.response_preview == turn.reply
+            root = next(s for s in trace.data.spans if not s.parent_id)
+            assert root.inputs == {"text": turn.action.text}
+            assert root.outputs == turn.reply
+            result = snapshot(trace)
+            assert result["snapshot"] == {
+                k: profile[k] for k in ("student_id", "events", "learning_progress", "possible_difficulties")
+            }
+            assert result["changed"] is True and trace.info.tags["profile.changed"] == "true"
+            if turn.number == 1:
+                assert result["diff"]["events"] == {"added": profile["events"]}
+                assert result["diff"]["possible_difficulties"]["python_basics"] == {
+                    "before": None,
+                    "after": 1,
+                }
+                assert trace.info.tags["profile.progress_changed"] == "true"
+                assert trace.info.tags["profile.events_added"] == "2"
+            else:
+                assert result["diff"] == {"events": {"added": profile["events"][-1:]}}
+                assert trace.info.tags["profile.progress_changed"] == "false"
+                assert trace.info.tags["profile.events_added"] == "1"
+        first, _ = pair[0]
+        spans = {s.name: s for s in by_id[first.mlflow_trace_id].data.spans}
+        tool = spans["review_code"]
+        assert tool.span_type == "TOOL" and tool.inputs["code"] == f"print({case})"
+        assert spans["subflow.review_code"].inputs["incoming_code"] == f"print({case})"
+        assert tool.outputs["grade"] == "incorrect"
+        assert spans["get_hint"].outputs == first.reply == spans["model"].outputs
+        assert spans["subflow.review_code"].parent_id == tool.span_id
+        assert spans["subflow.get_hint"].parent_id == spans["get_hint"].span_id
+        assert spans["get_hint"].parent_id == tool.parent_id == spans["mentor.chat"].span_id
+        assert spans["assess_attempt"].parent_id == spans["subflow.review_code"].span_id
+        commits = [s for s in by_id[first.mlflow_trace_id].data.spans if s.name == "commit_profile"]
+        assert [s.outputs["type"] for s in commits] == ["suspected_gap", "hint_received"]
+        assert all(s.outputs["status"] == "inserted" and s.parent_id == tool.parent_id for s in commits)
+        assert [s.outputs["source"] for s in commits] == ["review_code", "get_hint"]
+        assert commits[0].inputs["observation"]
+        assert spans["load_profile"].outputs["profile_events"] == 1
+        assert spans["analyze_solution"].parent_id == spans["subflow.review_code"].span_id
+        assert spans["check_hint_leak"].parent_id == spans["subflow.get_hint"].span_id
+
+
+def test_snapshot_tracks_existing_skill_and_distinguishes_window_rollover_from_deletion(settings):
+    with TestClient(app) as client:
+        mentor = app.state.mentor
+        store = mentor.profiles
+        for i in range(40):
+            store.record(
+                student_id="me",
+                session_id="earlier",
+                event_id=f"e{i}",
+                event_type="self_report",
+                concept="python_basics",
+                payload={"observation": "Знаю основы"},
+            )
+        store.save_chat_turn(student_id="me", session_id="earlier", turn=1, question="PRIVATE", answer="...")
+        response = client.post(
+            "/sessions",
+            json={"session_id": "chat", "student_id": "me", "mode": "chat", "text": "Вывести 1\nprint(2)"},
+        )
+        profile = client.get("/students/me/profile").json()
+        with tracing.turn(mentor.tracer, {}, "chat", "other", "me", {}, profiles=store) as turn:
+            assert mentor.delete_session("chat", "me")
+            deletion_id = turn.root.trace_id
+    result = snapshot(mlflow.get_trace(response.headers["X-MLflow-Trace-Id"]))
+    assert "PRIVATE" not in str(result)
+    assert len(result["snapshot"]["events"]) == 40
+    added = profile["events"][-2:]
+    assert result["diff"]["events"] == {"added": added, "left_window": ["e0", "e1"]}
+    change = result["diff"]["learning_progress"]["python_basics"]
+    assert change["type"] == {"before": "self_report", "after": "suspected_gap"}
+    assert change["observation"]["before"] == "Знаю основы"
+    assert "self_report" not in change
+    deletion = mlflow.get_trace(deletion_id)
+    assert deletion.info.tags["profile.events_added"] == "0"
+    assert snapshot(deletion)["diff"]["events"] == {"removed": added, "returned_to_window": ["e0", "e1"]}
+
+
+def test_rejected_hint_and_private_failures_stay_out_of_spans(settings, monkeypatch):
+    def fail(_):
+        raise RuntimeError("PRIVATE_FAILURE")
+
+    with TestClient(app) as client:
+        llm = app.state.mentor.tutor.llm
+        monkeypatch.setattr(llm, "hint", lambda _: HintOutput(hint="PRIVATE_CANDIDATE"))
+        monkeypatch.setattr(
+            llm,
+            "review_hint",
+            lambda _: HintReviewOutput(
+                leaks_solution=True,
+                follows_hint_level=False,
+                reason="PRIVATE_JUDGE",
+                revision_guidance="",
+            ),
+        )
+        first = client.post(
+            "/sessions",
+            json={
+                "session_id": "chat",
+                "student_id": "me",
+                "mode": "chat",
+                "problem": "Вывести 1",
+                "code": "print(2)",
+            },
+        )
+        monkeypatch.setattr(llm, "hint", fail)
+        failed = client.post(
+            "/sessions/chat/resume", json={"answer": {"action": "message", "text": "Дай подсказку"}}
+        )
+        assert failed.status_code == 400
+    trace = mlflow.get_trace(first.headers["X-MLflow-Trace-Id"])
+    assert trace.info.tags["source"] == "app" and trace.info.response_preview == safe_fallback(1)
+    failure = mlflow.get_trace(failed.headers["X-MLflow-Trace-Id"])
+    assert failure.info.state == "ERROR"
+    assert snapshot(failure) == {"changed": False, "diff": {}, "snapshot": snapshot(trace)["snapshot"]}
+    assert "PRIVATE_" not in str([trace.to_dict(), failure.to_dict()])
+    assert any(
+        s.name == "current_hint" and s.attributes["error.type"] == "RuntimeError" for s in failure.data.spans
+    )
+
+
+def test_practice_pauses_are_successful_spans(settings):
+    with TestClient(app) as client:
+        start = client.post(
+            "/sessions",
+            json={"session_id": "practice", "student_id": "me", "mode": "practice", "topic": "числа"},
+        )
+        resume = client.post("/sessions/practice/resume", json={"answer": {"code": "print(2)"}})
+    for response in [start, resume]:
+        trace = mlflow.get_trace(response.headers["X-MLflow-Trace-Id"])
+        assert trace.info.state == "OK"
+        assert all(s.status.status_code.name == "OK" for s in trace.data.spans)
+        assert any(s.outputs == {"paused": True} for s in trace.data.spans)
+        assert trace.info.tags["mode"] == "practice"
+        assert trace.info.tags["profile.changed"] == "false"
+        assert trace.info.tags["profile.events_added"] == "0"
+        assert snapshot(trace) == {
+            "changed": False,
+            "diff": {},
+            "snapshot": {
+                "student_id": "me",
+                "events": [],
+                "learning_progress": {},
+                "possible_difficulties": {},
+            },
+        }
+
+
+def test_failed_snapshot_is_not_reported_as_unchanged_or_exposed_to_student(settings):
+    with TestClient(app) as client:
+        store = app.state.mentor.profiles
+        with patch.object(store, "evidence_snapshot", side_effect=RuntimeError("PRIVATE")):
+            response = client.post("/sessions", json={"session_id": "own", "student_id": "me", "mode": "own"})
+    assert response.status_code == 200 and "PRIVATE" not in response.text
+    trace = mlflow.get_trace(response.headers["X-MLflow-Trace-Id"])
+    assert trace.info.tags["profile.changed"] == "unknown"
+    assert snapshot(trace) == {"changed": None, "diff": None, "snapshot": None}
+    assert "PRIVATE" not in str(trace.to_dict())
+
+
+def test_unavailable_mlflow_does_not_prevent_chat(settings, monkeypatch):
+    def unavailable(*args):
+        raise ConnectionError
+
+    monkeypatch.setattr(mlflow, "set_experiment", unavailable)
+    with TestClient(app) as client:
+        with patch.object(app.state.mentor.profiles, "evidence_snapshot") as read:
+            response = client.post(
+                "/sessions",
+                json={
+                    "session_id": "chat",
+                    "student_id": "me",
+                    "mode": "chat",
+                    "question": "Что такое индекс?",
+                },
+            )
+            read.assert_not_called()
+    assert response.status_code == 200 and "X-MLflow-Trace-Id" not in response.headers

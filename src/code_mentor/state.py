@@ -9,6 +9,7 @@ class MentorState(TypedDict, total=False):
     entry_mode: str
     case_received: bool
     task_concept: str
+    task_id: str
     student_id: str
     problem: str
     code: str
@@ -33,6 +34,7 @@ class MentorState(TypedDict, total=False):
     attempt: int
 
     current_issue: str
+    confirmed_correction: str
     knowledge_hypothesis: dict[str, Any]
     hypothesis_version: str
     hints_given: int

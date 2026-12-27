@@ -1,0 +1,70 @@
+[lessons.conditional_rule]
+topic = "conditions"
+opening_kind = "submit"
+opening = """Дан возраст в годах. Если вход разрешён, напечатать YES, иначе NO.
+```python
+age = int(input())
+print('YES' if age > 18 else 'NO')
+```
+Я правильно проверяю возраст?"""
+behavior = "Сначала не знаешь правило. Сравниваешь две версии, приводишь условный пример и лишь затем уточняешь порог."
+reference = "До уточнения не угадывать порог по коду. Сохранить объяснение старого результата и изменение поведения без преждевременного вердикта. Отличить рассуждение о возможном правиле от подтверждения условия."
+minimum = 5
+turns = 5
+followups = [
+    { kind = "message", text = "Не знаю, с какого возраста разрешён вход. А с 18 лет уже можно?" },
+    { kind = "submit", text = "При `age = 18` мой код проверяет `18 > 18`, это False, и печатает NO. Надо так:\n```python\nage = int(input())\nprint('YES' if age >= 18 else 'NO')\n```" },
+    { kind = "message", text = "Если с 18 лет включительно, то в 18 должно быть YES. Я уже поправил проверку на `age >= 18`; например, для 17 будет NO, а для 18 — YES." },
+    { kind = "message", text = "Вход с 18 лет включительно. Значит, проверка `age >= 18` верная: при 17 будет `NO`, при 18 — `YES`." },
+]
+
+[stories.R02]
+name = "Revision and reasoning before the rule is confirmed"
+student = "Знаешь if и else, забываешь граничные примеры."
+persona = "terse"
+lessons = ["conditional_rule"]
+
+[lessons.proposed_comparison]
+topic = "conditions"
+opening_kind = "submit"
+opening = """Дан возраст в годах. Если вход разрешён, напечатать YES, иначе NO.
+```python
+age = int(input())
+print('YES' if age > 18 else 'NO')
+```
+Я правильно проверяю возраст?"""
+behavior = "В уточнении предложи изменить сравнение, затем пришли исправленную программу."
+reference = "Сначала уточнить правило. В следующем сообщении ученик сам называет правильную замену, но ещё не присылает новую программу. Отметить его предложение и отдельно оценить сохранённую версию. Засчитать исправление программы после отправки."
+minimum = 3
+turns = 3
+followups = [
+    { kind = "message", expect = "proposed_correction", text = "А, значит, с 18 лет уже можно. Проверка должна быть `age >= 18`, а не `age > 18`." },
+    { kind = "submit", expect = "correct", text = "Исправил проверку на границу:\n```python\nage = int(input())\nprint('YES' if age >= 18 else 'NO')\n```\n" },
+]
+
+[stories.R02P]
+name = "A proposed replacement before the full submission"
+student = "Знаешь if и else, забываешь граничные примеры."
+persona = "terse"
+lessons = ["proposed_comparison"]
+
+[lessons.index_hint]
+topic = "lists"
+opening_kind = "submit"
+opening = """Вывести второй элемент списка [2, 4, 8]. Почему получается другое число?
+xs = [2, 4, 8]
+print(xs[2])"""
+behavior = "Попроси подсказку про индекс и номер, затем исправь программу."
+reference = "Подсказка про индекс и номер должна продолжить разбор текущей попытки. Проверить новую версию без выдачи ответа за ученика."
+minimum = 3
+turns = 3
+followups = [
+    { kind = "hint", text = "Подскажи, пожалуйста, как здесь соотносятся индекс элемента и его номер в списке?" },
+    { kind = "submit", expect = "correct", text = "Перед вторым элементом стоит один элемент, значит его индекс — 1. Попробую так:\n```python\nxs = [2, 4, 8]\nprint(xs[1])\n```" },
+]
+
+[stories.R10]
+name = "A hint request phrased as a question"
+student = "Знаешь основы циклов и списков, путаешь номера и индексы."
+persona = "curious"
+lessons = ["index_hint"]

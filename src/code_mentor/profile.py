@@ -36,15 +36,16 @@ class StudentProfileStore:
         return sqlite3.connect(self.path, timeout=10)
 
     def record(self, *, event_id: str, student_id: str, session_id: str,
-               event_type: str, concept: str = "", payload: dict[str, Any] | None = None) -> None:
+               event_type: str, concept: str = "", payload: dict[str, Any] | None = None) -> bool:
         with self._lock, self._connect() as con:
-            con.execute("""INSERT OR IGNORE INTO student_events
+            cursor = con.execute("""INSERT OR IGNORE INTO student_events
                 (event_id,student_id,session_id,event_type,concept,payload,created_at)
                 VALUES(?,?,?,?,?,?,?)""", (
                 event_id, student_id, session_id, event_type, concept,
                 json.dumps(payload or {}, ensure_ascii=False),
                 datetime.now(timezone.utc).isoformat(),
             ))
+            return cursor.rowcount == 1
 
     def get_chat_turn(self, session_id: str, turn: int) -> dict[str, str] | None:
         with self._lock, self._connect() as con:
@@ -88,24 +89,88 @@ class StudentProfileStore:
                 (student_id, session_id),
             )
 
+    @staticmethod
+    def _event_rows(con, student_id):
+        return con.execute(
+            """SELECT event_id,session_id,event_type,concept,payload,created_at
+               FROM student_events WHERE student_id=? ORDER BY created_at, event_id""",
+            (student_id,),
+        ).fetchall()
+
     def read(self, student_id: str) -> dict[str, Any]:
         with self._lock, self._connect() as con:
-            rows = con.execute("""SELECT event_id,session_id,event_type,concept,payload,created_at
-                    FROM student_events WHERE student_id=? ORDER BY created_at, event_id""",
-                    (student_id,)).fetchall()
-            chat_rows = con.execute("""SELECT question,answer FROM knowledge_chat_turns
-                    WHERE student_id=? ORDER BY created_at DESC,session_id DESC,turn DESC LIMIT 10""",
-                    (student_id,)).fetchall()
+            rows = self._event_rows(con, student_id)
+            chat_rows = con.execute(
+                """SELECT question,answer FROM knowledge_chat_turns
+                   WHERE student_id=? ORDER BY created_at DESC,session_id DESC,turn DESC LIMIT 10""",
+                (student_id,),
+            ).fetchall()
+        return {
+            **self._evidence(student_id, rows),
+            "recent_chat": [{"question": q, "answer": a} for q, a in reversed(chat_rows)],
+            "note": "Это наблюдения, не доказательство незнания или освоения темы.",
+        }
+
+    def evidence_snapshot(self, student_id: str) -> tuple[dict[str, Any], set[str]]:
+        """Return the visible evidence and all event IDs from the same read."""
+        with self._lock, self._connect() as con:
+            rows = self._event_rows(con, student_id)
+        return self._evidence(student_id, rows), {row[0] for row in rows}
+
+    @staticmethod
+    def _evidence(student_id, rows):
         events = [
             {"event_id": a, "session_id": b, "type": c, "concept": d,
              "payload": json.loads(e), "at": f}
             for a,b,c,d,e,f in rows
         ]
         counts: dict[str, int] = {}
+        progress = {}
+        seen = set()
         for event in events:
-            if event["type"] in {"request_hint", "new_attempt"} and event["concept"]:
-                counts[event["concept"]] = counts.get(event["concept"], 0) + 1
-        return {"student_id": student_id, "events": events[-40:],
-                "recent_chat": [{"question": q, "answer": a} for q,a in reversed(chat_rows)],
-                "possible_difficulties": counts,
-                "note": "Это наблюдения, не доказательство незнания или освоения темы."}
+            concept, kind = event["concept"], event["type"]
+            payload = event["payload"]
+            if not concept:
+                continue
+            if kind == "ungraded_revision":
+                if concept in progress and payload.get("observation"):
+                    progress[concept]["last_ungraded_revision"] = payload["observation"]
+                continue
+            if kind == "self_report":
+                observation = payload["observation"]
+                entry = progress.setdefault(concept, {"type": kind, "observation": observation})
+                entry["self_report"] = observation
+                if entry["type"] == kind:
+                    entry["observation"] = observation
+                continue
+            if payload.get("corrected_concept") and payload.get("correction"):
+                correction = payload["correction"]
+                progress.setdefault(payload["corrected_concept"], {}).update(
+                    type="corrected_attempt", observation=correction, last_correction=correction
+                )
+            if payload.get("applied_concept") and payload.get("application"):
+                progress.setdefault(payload["applied_concept"], {}).update(
+                    type="demonstrated_understanding", observation=payload["application"]
+                )
+            key = (event["session_id"], concept)
+            if kind in {"request_hint", "new_attempt"}:
+                counts[concept] = counts.get(concept, 0) + 1
+            reported = payload.get("reported_difficulty")
+            difficulty = bool(reported) or kind in {"suspected_gap", "reported_misconception", "partial_understanding"}
+            if difficulty and key not in seen:
+                counts[concept] = counts.get(concept, 0) + 1
+                seen.add(key)
+            if difficulty or kind in {"demonstrated_understanding", "corrected_attempt"}:
+                observation = payload.get("observation", "")
+                entry = progress.setdefault(concept, {})
+                entry.update(type=kind, observation=observation)
+                if difficulty:
+                    entry["last_difficulty"] = reported or observation
+                if kind == "corrected_attempt":
+                    entry["last_correction"] = observation
+        return {
+            "student_id": student_id,
+            "learning_progress": progress,
+            "possible_difficulties": counts,
+            "events": events[-40:],
+        }

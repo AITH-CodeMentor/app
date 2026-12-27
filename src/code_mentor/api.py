@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from langgraph.checkpoint.sqlite import SqliteSaver
 
+from . import tracing
 from .service import MentorService, make_dependencies
 
 
@@ -24,6 +25,8 @@ class SessionStart(BaseModel):
     student_id: str
     mode: str = ""
     topic: str = ""
+    text: str | None = None
+    attachment: str = ""
     problem: str = ""
     code: str = ""
     question: str = ""
@@ -39,10 +42,24 @@ async def lifespan(app: FastAPI):
     llm, profiles, runner, tasks = make_dependencies()
     with SqliteSaver.from_conn_string(os.getenv("CODE_MENTOR_CHECKPOINT_DB", "checkpoints.sqlite3")) as saver:
         app.state.mentor = MentorService(llm, profiles, runner, saver, task_provider=tasks)
-        yield
+        try:
+            yield
+        finally:
+            if app.state.mentor.tracer:
+                app.state.mentor.tracer.flush_trace_async_logging()
 
 
 app = FastAPI(title="Code Mentor — exact user workflow", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def trace_turns(request: Request, call_next):
+    if request.method != "POST" or not request.app.state.mentor.tracer:
+        return await call_next(request)
+    with tracing.http_request(request.headers) as headers:
+        response = await call_next(request)
+        response.headers.update(headers)
+        return response
 
 
 @app.post("/sessions")

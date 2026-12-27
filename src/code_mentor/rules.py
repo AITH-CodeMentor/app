@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import keyword
 from typing import Any
 
 MAX_CODE_LENGTH = 20_000
@@ -26,12 +27,43 @@ def initial_missing(problem: str, code: str) -> str:
     return ""
 
 
-def syntax_error(code: str) -> str:
+def _parse_error(code: str) -> SyntaxError | None:
     try:
         ast.parse(code)
-        return ""
     except SyntaxError as exc:
-        return f"{exc.msg} (строка {exc.lineno}, позиция {exc.offset})"
+        return exc
+    return None
+
+
+def syntax_error(code: str) -> str:
+    exc = _parse_error(code)
+    return f"{exc.msg} (строка {exc.lineno}, позиция {exc.offset})" if exc else ""
+
+
+def syntax_observation(code: str) -> str:
+    error = _parse_error(code)
+    if not error:
+        return ""
+    location = f" в строке {error.lineno}" if error.lineno else ""
+    if isinstance(error, IndentationError):
+        return f"Синтаксическая ошибка{location}: нарушены отступы."
+    if "was never closed" in error.msg or "unmatched" in error.msg or "closing parenthesis" in error.msg:
+        return f"Синтаксическая ошибка{location}: нарушена парность скобок."
+    return f"Программа не запускается из-за синтаксической ошибки{location}."
+
+
+def syntax_correction(previous: str, code: str) -> str:
+    error = _parse_error(previous)
+    if not error or not code.strip() or _parse_error(code):
+        return ""
+    line = error.lineno
+    before, after = previous.splitlines(), code.splitlines()
+    if line and 0 < line <= min(len(before), len(after)):
+        old, new = (lines[line - 1].split(maxsplit=1) for lines in (before, after))
+        if len(old) == len(new) == 2 and old[1] == new[1] and old[0] != new[0] and keyword.iskeyword(new[0]):
+            return f"В строке {line} исправлено написание ключевого слова `{new[0]}`."
+    location = f" в строке {line}" if line else ""
+    return f"Синтаксическая ошибка{location} предыдущей версии исправлена."
 
 
 def merge_fields(state: dict[str, Any], submission: dict[str, Any]) -> dict[str, Any]:
@@ -68,9 +100,18 @@ def need_execution(state: dict[str, Any]) -> bool:
     return run.get("code_hash") != code_hash(state.get("code", ""))
 
 
-def safe_fallback(level: int) -> str:
-    return {
+def safe_fallback(level: int, *, code: str = "", corrected: bool = False) -> str:
+    level = max(1, min(3, level))
+    progress = "Предыдущую ошибку ты исправил. " if corrected and level == 1 else ""
+    if error := _parse_error(code):
+        location = f"строку {error.lineno}" if error.lineno else "запись программы"
+        return progress + {
+            1: f"Проверь {location}: Python обнаружил там синтаксическую ошибку.",
+            2: f"Посмотри на {location}. Какую конструкцию Python должен здесь распознать?",
+            3: f"Python не смог разобрать {location}, поэтому выполнение ещё не началось. Сверь запись с правилами синтаксиса.",
+        }[level]
+    return progress + {
         1: "Проверь, какой участок кода отвечает за результат, указанный в условии.",
         2: "Попробуй мысленно выполнить программу на маленьком входном примере и сравни шаги с условием.",
         3: "Проверь промежуточные значения переменных и сопоставь фактическое поведение с ожидаемым.",
-    }[max(1, min(3, level))]
+    }[level]

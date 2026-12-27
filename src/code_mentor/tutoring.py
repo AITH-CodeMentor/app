@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import keyword
 import re
 from typing import Callable
 
@@ -93,6 +94,14 @@ def _incomplete_definition(candidate: str, context: dict) -> bool:
     return not examples.issubset(re.findall(r"\b\d+\b", candidate))
 
 
+def _introduces_syntax_keyword(candidate: str, context: dict) -> bool:
+    if context.get("hint_level") != 1 or context.get("diagnosis", {}).get("issue_key") != "syntax_error":
+        return False
+    words = set(re.findall(r"\w+", candidate))
+    words.difference_update(re.findall(r"\w+", context["student_code"]))
+    return any(keyword.iskeyword(word) for word in words)
+
+
 def reviewed_text(
     llm: MentorLLM, base: dict, candidate: str, rewrite: Callable[[dict], str]
 ) -> tuple[str, list[dict], str]:
@@ -104,13 +113,16 @@ def reviewed_text(
         try:
             verdict = llm.review_hint({**base, "candidate_hint": candidate})
             leak = verdict.leaks_solution is not False
-            follows = verdict.follows_hint_level is True and not HINT_COUNTER.search(candidate)
+            new_keyword = _introduces_syntax_keyword(candidate, base)
+            follows = verdict.follows_hint_level is True and not HINT_COUNTER.search(candidate) and not new_keyword
         except Exception as exc:
             return "", checks, f"Проверка LLM недоступна: {type(exc).__name__}"
         checks.append({"attempt": attempt, "leaks_solution": leak, "follows_hint_level": follows})
         dialogue = base.get("mode") == "tutoring"
         if leak:
             reason = "solution_leak"
+        elif new_keyword:
+            reason = "syntax_keyword"
         elif not follows:
             reason = "review_rejected"
         elif dialogue and _repeated_answer(candidate, base):
@@ -127,6 +139,7 @@ def reviewed_text(
                         "rejected_hint": candidate,
                         "review_feedback": verdict.reason[:500],
                         "revision_guidance": {
+                            "syntax_keyword": "Укажи место синтаксической ошибки без ключевого слова Python.",
                             "repeated_answer": "Объясни другими словами на новом примере.",
                             "missing_definition": "Дай определение и сохрани числовой пример из справки.",
                         }.get(reason, verdict.revision_guidance[:500]),

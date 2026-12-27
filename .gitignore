@@ -8,3 +8,5 @@ node_modules/
 *.sqlite3-wal
 *DS_Store*
 *egg-info*
+evals/runs/
+.mlflow/

@@ -5,81 +5,20 @@ export const topics = [
 ];
 
 export const fields = {
-  problem: { label: "Условие задачи", limit: 15000 },
   code: { label: "Код Python", limit: 20000 },
-  question: { label: "Вопрос к решению", limit: 20000 },
-  text: { label: "Сообщение", limit: 20000 },
+  text: { label: "Сообщение", limit: 55000 },
   discussion: { label: "Обсуждение знаний", limit: 10000 },
 };
 
 const choice = (label, value) => ({ label, answer: { choice: value } });
 
-function splitChatMessage(message) {
-  const fenced = /^[ \t]*```(?:python|py)?[ \t]*\n([\s\S]*?)^[ \t]*```[ \t]*$/gim;
-  const blocks = [...message.matchAll(fenced)];
-  if (blocks.length) {
-    const first = blocks[0].index;
-    return {
-      before: message.slice(0, first).trim(),
-      code: blocks.map((block) => block[1].trimEnd()).filter(Boolean).join("\n\n"),
-      after: message.slice(first).replace(fenced, "").trim(),
-    };
-  }
-
-  const statements = [
-    /^(?:async\s+)?(?:def|class)\s+\w+/,
-    /^(?:from\s+[\w.]+\s+)?import\s+\w+/,
-    /^(?:if|elif|for|while|with|try|except|else|finally|match|case)\b.*:\s*(?:#.*)?$/,
-    /^(?:(?:return|yield|raise|assert)\s+\S|(?:pass|break|continue)\s*$)/,
-    /^@[\w.]+(?:\(|\s*$)/,
-    /^[\w.]+(?:\[[^\]\n]*\])?\s*(?:\(|[-+*/%|&^]?=(?!=))/,
-  ];
-  const isPythonLine = (line) => {
-    const text = line.trim();
-    if (text.endsWith("?") || /^O\s*\([^()\n]+\)\s*(?:$|[-–—,:])/.test(text)) return false;
-    return statements.some((pattern) => pattern.test(text));
-  };
-  const lines = message.split("\n");
-  let first = lines.findIndex(isPythonLine);
-  if (first === -1) return { before: message.trim(), code: "", after: "" };
-
-  while (first > 0 && lines[first - 1].trimStart().startsWith("#")) first--;
-  let end = first + 1;
-  while (end < lines.length) {
-    const line = lines[end];
-    if (line.trim() && !/^[ \t#)\]}]/.test(line) && !isPythonLine(line)) break;
-    end++;
-  }
-  return {
-    before: lines.slice(0, first).join("\n").trim(),
-    code: lines.slice(first, end).join("\n").trimEnd(),
-    after: lines.slice(end).join("\n").trim(),
-  };
-}
-
 export function chatAnswer(prompt, message, attachment = "") {
-  if (prompt?.type === "knowledge_dialogue") {
-    return { answer: { action: "message", text: message.trim() } };
-  }
-  const { before, code, after } = attachment
-    ? { before: message.trim(), code: attachment, after: "" }
-    : splitChatMessage(message.replace(/\r\n?/g, "\n"));
-  const prose = [before, after].filter(Boolean).join("\n\n");
-  if (!code && !prose) return { error: "Напиши сообщение или прикрепи файл." };
-  const firstSubmission = code && (!prompt || (prompt.stage || prompt.type) === "student_case");
-  const answer = {};
-  if (code) answer.code = code;
-  if (firstSubmission) {
-    if (prose) answer.problem = before || after;
-    if (before && after) answer.question = after;
-  } else {
-    answer.text = prose;
-  }
-  for (const [name, value] of Object.entries(answer)) {
-    const { label, limit } = !prompt && name === "text" ? fields.problem : fields[name];
-    if (value.length > limit) return { error: `${label}: не больше ${limit} символов.` };
-  }
-  if (!firstSubmission) answer.action = "message";
+  if (!message.trim() && !attachment) return { error: "Напиши сообщение или прикрепи файл." };
+  const { label, limit } = prompt?.type === "knowledge_dialogue" ? fields.discussion : fields.text;
+  if (message.length > limit) return { error: `${label}: не больше ${limit} символов.` };
+  const answer = { text: message };
+  if (prompt) answer.action = "message";
+  if (attachment) answer.attachment = attachment;
   return { answer };
 }
 
@@ -95,6 +34,7 @@ export function controls(result) {
     case "new_attempt":
     case "student_action":
     case "tutoring_reply":
+    case "agent_reply":
       return { composer: "Напиши ответ, задай вопрос или пришли код…" };
     case "free_dialogue_choice":
       return { actions: [choice("Обсудить", "yes"), choice("Не сейчас", "no")] };
@@ -108,17 +48,6 @@ export function controls(result) {
     default:
       return { unsupported: true };
   }
-}
-
-export function studentMessage(answer, action, attachment) {
-  const text = [
-    action,
-    answer.problem,
-    answer.action === "message" ? answer.text : null,
-    answer.question && `Вопрос: ${answer.question}`,
-    answer.extra_context,
-  ].filter(Boolean).join("\n\n");
-  return { mine: true, text, code: answer.code, filename: attachment };
 }
 
 export function mentorMessages(previous, result) {
