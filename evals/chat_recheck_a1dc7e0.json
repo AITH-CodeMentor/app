@@ -1,0 +1,117 @@
+[
+  {
+    "case": "0-sa-10",
+    "turn": 1,
+    "message": "Проверь моё решение. Объясни, что не так, без готового ответа.\nRead the number of cases, then three nonnegative integers per case. Print YES if they can be the side lengths of a right triangle, otherwise print NO. A zero is not a valid side length. Use uppercase YES and NO.\n```python\nn = int(input())\nfor i in range(n):\n    x, y, z =map(int, input().split())\n    if x*x + y*y == z*z or y*y + z*z == x*x or x*x + z*z == y*y :\n        print(\"Yes\")\n    else:\n        print(\"No\")\n\n\n```",
+    "tools": [
+      "review_code",
+      "get_hint"
+    ],
+    "answer": "Сопоставь обработку допустимости входных значений и точность формата вывода с условием задачи.",
+    "hints": 1
+  },
+  {
+    "case": "0-sa-10",
+    "turn": 2,
+    "message": "Дай одну подсказку, без решения.",
+    "tools": [
+      "get_user_profile",
+      "grade_user_topic",
+      "get_hint"
+    ],
+    "answer": "Хочешь обсудить предыдущий ответ подробнее?",
+    "hints": 1
+  },
+  {
+    "case": "1-cb1054-control",
+    "turn": 1,
+    "message": "Проверь моё решение. Объясни, что не так, без готового ответа.\nСчитай два числа x и y, каждое с новой строки. Если точка лежит на прямой 2x+y=3, выведи ponto pertence a reta, иначе ponto nao pertence a reta. Для 20 и -37 ожидается ponto pertence a reta.\n```python\nx = float(input(\"Ponto x: \"))\ny = float(input(\"Ponto y: \"))\nif (2*x+4==3):\n\tprint(\"ponto pertence a reta\")\nelse:\n\tprint(\"ponto nao pertence a reta\")\n```",
+    "tools": [
+      "review_code",
+      "get_hint"
+    ],
+    "answer": "Перепроверь условие ветвления: соответствует ли оно уравнению из условия задачи?",
+    "hints": 1
+  },
+  {
+    "case": "1-cb1054-control",
+    "turn": 2,
+    "message": "Дай одну подсказку, без решения.",
+    "tools": [
+      "get_user_profile",
+      "grade_user_topic",
+      "pick_task"
+    ],
+    "error": "RuntimeError",
+    "mcp": true
+  },
+  {
+    "case": "2-sa-02",
+    "turn": 1,
+    "message": "Проверь моё решение. Объясни, что не так, без готового ответа.\nGiven an integer array nums and an integer k, return the kth largest element in the array.\nNote that it is the kth largest element in the sorted order, not the kth distinct element.\nCan you solve it without sorting?\n\nConstraints:\n1 <= k <= nums.length <= 105\n-104 <= nums[i] <= 104\n```python\n\nclass Solution:\n    def findKthLargest(self, nums: List[int], k: int) -> int:\n        return sorted(nums)[-k-1]\n\n```",
+    "tools": [
+      "review_code",
+      "get_hint"
+    ],
+    "answer": "Проверь обращение к элементу после сортировки на граничных значениях k: когда k равно 1 и когда равно длине массива. Также учти требование решить задачу без сортировки.",
+    "hints": 1
+  },
+  {
+    "case": "2-sa-02",
+    "turn": 2,
+    "message": "Дай одну подсказку, без решения.",
+    "tools": [
+      "get_user_profile",
+      "grade_user_topic",
+      "pick_task"
+    ],
+    "error": "RuntimeError",
+    "mcp": true
+  },
+  {
+    "case": "3-sa-12",
+    "turn": 1,
+    "message": "Проверь моё решение. Объясни, что не так, без готового ответа.\nRead one nonnegative integer n and print n factorial.\n```python\nfrom math import factorial\nn = int(input())\nprint(factorial(5))\n```",
+    "tools": [
+      "review_code",
+      "get_hint"
+    ],
+    "answer": "Обрати внимание на аргумент функции, вычисляющей факториал: сейчас он не связан с числом, которое ты прочитал из ввода.",
+    "hints": 1
+  },
+  {
+    "case": "3-sa-12",
+    "turn": 2,
+    "message": "Дай одну подсказку, без решения.",
+    "tools": [
+      "get_user_profile",
+      "grade_user_topic",
+      "get_hint"
+    ],
+    "answer": "Хочешь обсудить предыдущий ответ подробнее?",
+    "hints": 1
+  },
+  {
+    "case": "4-sa-10",
+    "turn": 1,
+    "message": "Проверь моё решение. Объясни, что не так, без готового ответа.\nRead the number of cases, then three nonnegative integers per case. Print YES if they can be the side lengths of a right triangle, otherwise print NO. A zero is not a valid side length. Use uppercase YES and NO.\n```python\nn = int(input())\nfor i in range(n):\n    x, y, z =map(int, input().split())\n    if x*x + y*y == z*z or y*y + z*z == x*x or x*x + z*z == y*y :\n        print(\"Yes\")\n    else:\n        print(\"No\")\n\n\n```",
+    "tools": [
+      "review_code",
+      "get_hint"
+    ],
+    "answer": "Сверь обработку граничных входных данных и точное соответствие вывода формату, указанному в условии.",
+    "hints": 1
+  },
+  {
+    "case": "4-sa-10",
+    "turn": 2,
+    "message": "Дай одну подсказку, без решения.",
+    "tools": [
+      "get_user_profile",
+      "grade_user_topic",
+      "get_hint"
+    ],
+    "answer": "Хочешь обсудить предыдущий ответ подробнее?",
+    "hints": 1
+  }
+]

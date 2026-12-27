@@ -482,6 +482,9 @@ def _declines_hint(text):
 
 
 def _allowed(text, kind):
+    if kind == "get_hint":
+        # «Без решения» ограничивает содержание подсказки.
+        text = re.sub(r"\bбез\s+(?:готового\s+)?(?:решения|ответа)\b", " ", text, flags=re.I)
     if re.search(
         r"\b(?:не надо|не давай|не показывай|без|не хочу|не нужна|не нужно|не просил)\b", text, re.I
     ):

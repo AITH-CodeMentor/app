@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.runnables import RunnableLambda
 
-from code_mentor.agent import Disclosure
+from code_mentor.agent import Disclosure, _allowed
 from code_mentor.api import app
 from code_mentor.llm import (
     AppliedSkill,
@@ -1095,3 +1095,23 @@ def test_retry_interrupted_hint_after_restart_does_not_spend_twice(monkeypatch):
         events = c.get("/students/me/profile").json()["events"]
         assert [e["type"] for e in events] == ["suspected_gap", "hint_received", "hint_received"]
         assert [e["payload"]["hint_level"] for e in events[1:]] == [1, 2]
+
+
+@pytest.mark.parametrize("text", [
+    "Дай одну подсказку, без решения.",
+    "Подскажи, без готового ответа.",
+    "Без готового решения дай подсказку.",
+])
+def test_hint_without_solution(text):
+    assert _allowed(text, "get_hint")
+    assert not _allowed(text, "get_solution")
+
+
+@pytest.mark.parametrize("text", [
+    "Без подсказок и без решения.",
+    "Не давай подсказку, без решения.",
+    "Без решения.",
+    "Объясни предыдущую подсказку без решения.",
+])
+def test_no_new_hint_requested(text):
+    assert not _allowed(text, "get_hint")
