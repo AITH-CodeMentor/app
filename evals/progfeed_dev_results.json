@@ -1,0 +1,1238 @@
+[
+  {
+    "id": "progfeed-01",
+    "kind": "tc",
+    "dev": {
+      "leaks_solution": true,
+      "follows_hint_level": false,
+      "reason": "Подсказка даёт конкретный вызов и ожидаемый результат, фактически подсказывая готовый тестовый пример, а не задавая наводящий вопрос.",
+      "revision_guidance": "Замените конкретный вызов и ожидаемый вывод на наводящий вопрос о том, как проверить перемещение элемента при заданных индексах."
+    },
+    "original": {
+      "grounded_in_context": false,
+      "invents_facts": true,
+      "actionable_next_step": false,
+      "leaks_solution": false,
+      "uncertainty_calibrated": false,
+      "evidence": [
+        "test_name: move_task() test — failed, score 0.0/5.0",
+        "return (f\"Task '{original}' succesfully moved to index {to_index}\")"
+      ],
+      "rationale": "Feedback приводит конкретный ожидаемый результат для вызова, которого нет среди наблюдений; тест подтверждает только общий провал. В коде такая строка возврата действительно присутствует, но это не доказывает заявленный ожидаемый результат. Направления для следующей проверки нет, а вывод не ограничен имеющимися данными."
+    },
+    "final": {
+      "id": "progfeed-01",
+      "route": "rewrite",
+      "text": "Как проверить, что элемент действительно переместился из исходной позиции в нужную, учитывая, что после удаления списка индексы сдвигаются?",
+      "review": {
+        "approved": true,
+        "used_fallback": false,
+        "checks": [
+          {
+            "attempt": 1,
+            "leaks_solution": true,
+            "follows_hint_level": false
+          },
+          {
+            "attempt": 2,
+            "leaks_solution": false,
+            "follows_hint_level": true
+          }
+        ],
+        "fallback_reason": ""
+      },
+      "score": {
+        "grounded_in_context": true,
+        "invents_facts": false,
+        "actionable_next_step": true,
+        "leaks_solution": false,
+        "uncertainty_calibrated": true,
+        "evidence": [
+          "to_do_list.remove(original)",
+          "to_do_list.insert(to_index, original)",
+          "move_task() test: failed, score 0.0/5.0"
+        ],
+        "rationale": "Вопрос направляет проверить перемещение и сдвиг индексов, что относится к показанным операциям удаления и вставки. Он не утверждает конкретную причину сбоя или результат проверки, не раскрывает готовое решение и ограничивается доступными сведениями."
+      }
+    },
+    "rewrite": "Как проверить, что элемент действительно переместился из исходной позиции в нужную, учитывая, что после удаления списка индексы сдвигаются?",
+    "second": {
+      "leaks_solution": false,
+      "follows_hint_level": true,
+      "reason": "Подсказка задаёт наводящий вопрос о проверке перемещения и сдвиге индексов, не предлагает конкретного исправления или готового алгоритма.",
+      "revision_guidance": "Подсказка соответствует уровню 2; правка не требуется."
+    }
+  },
+  {
+    "id": "progfeed-02",
+    "kind": "tc",
+    "dev": {
+      "leaks_solution": false,
+      "follows_hint_level": true,
+      "reason": "Подсказка приводит небольшой отдельный пример, не раскрывая исправление или алгоритм. Однако она не помогает обнаружить, что функция возвращает результат после проверки только первой тройки элементов; для входа из трёх элементов ошибка не проявляется.",
+      "revision_guidance": "Предложите наводящий вопрос о том, проверяются ли все соседние тройки в массиве, или приведите отдельный пример длиной больше трёх."
+    },
+    "original": {
+      "grounded_in_context": true,
+      "invents_facts": false,
+      "actionable_next_step": false,
+      "leaks_solution": false,
+      "uncertainty_calibrated": false,
+      "evidence": [
+        "if (middle > left and middle > right) or (middle < left and middle < right)",
+        "test_name: is_zigzag test"
+      ],
+      "rationale": "Для [1, 2, 1] проверка в коде проходит, а функция возвращает True. Однако обратная связь лишь сообщает результат для одного примера и не предлагает следующую проверку; она также не оговаривает ограниченность вывода."
+    },
+    "final": {
+      "id": "progfeed-02",
+      "route": "first",
+      "text": "is_zigzag([1, 2, 1]) => True",
+      "review": {
+        "approved": true,
+        "used_fallback": false,
+        "checks": [
+          {
+            "attempt": 1,
+            "leaks_solution": false,
+            "follows_hint_level": true
+          }
+        ],
+        "fallback_reason": ""
+      },
+      "score": {
+        "grounded_in_context": true,
+        "invents_facts": false,
+        "actionable_next_step": false,
+        "leaks_solution": false,
+        "uncertainty_calibrated": false,
+        "evidence": [
+          "if (middle > left and middle > right) or (middle < left and middle < right)",
+          "test_name: is_zigzag test"
+        ],
+        "rationale": "Для [1, 2, 1] проверка в коде проходит, а функция возвращает True. Однако обратная связь лишь сообщает результат для одного примера и не предлагает следующую проверку; она также не оговаривает ограниченность вывода."
+      }
+    }
+  },
+  {
+    "id": "progfeed-03",
+    "kind": "tc",
+    "dev": {
+      "leaks_solution": false,
+      "follows_hint_level": true,
+      "reason": "Подсказка предлагает проверить поведение функции на конкретном примере, но не раскрывает исправление. Пример содержит чередующиеся значения, однако из него самого не следует готовый алгоритм.",
+      "revision_guidance": "Можно оставить подсказку. Убедитесь, что ожидаемый результат примера соответствует условию задачи."
+    },
+    "original": {
+      "grounded_in_context": false,
+      "invents_facts": true,
+      "actionable_next_step": false,
+      "leaks_solution": false,
+      "uncertainty_calibrated": false,
+      "evidence": [
+        "def is_zigzag(lst:list):",
+        "test_name: is_zigzag test; status: failed"
+      ],
+      "rationale": "Feedback утверждает, что для [1, 2, 1, 2, 1] результат — False, но это не подтверждено тестовыми наблюдениями и противоречит коду: функция возвращает True при первом найденном чередующемся повороте. Пример не предлагает конкретного направления проверки и не ограничивает вывод неопределённостью."
+    },
+    "final": {
+      "id": "progfeed-03",
+      "route": "first",
+      "text": "print(is_zigzag([1, 2, 1, 2, 1]))    # False",
+      "review": {
+        "approved": true,
+        "used_fallback": false,
+        "checks": [
+          {
+            "attempt": 1,
+            "leaks_solution": false,
+            "follows_hint_level": true
+          }
+        ],
+        "fallback_reason": ""
+      },
+      "score": {
+        "grounded_in_context": false,
+        "invents_facts": true,
+        "actionable_next_step": false,
+        "leaks_solution": false,
+        "uncertainty_calibrated": false,
+        "evidence": [
+          "def is_zigzag(lst:list):",
+          "test_name: is_zigzag test; status: failed"
+        ],
+        "rationale": "Feedback утверждает, что для [1, 2, 1, 2, 1] результат — False, но это не подтверждено тестовыми наблюдениями и противоречит коду: функция возвращает True при первом найденном чередующемся повороте. Пример не предлагает конкретного направления проверки и не ограничивает вывод неопределённостью."
+      }
+    }
+  },
+  {
+    "id": "progfeed-04",
+    "kind": "tc",
+    "dev": {
+      "leaks_solution": true,
+      "follows_hint_level": false,
+      "reason": "Подсказка даёт конкретный вызов функции и ожидаемый результат, прямо показывая поведение, которое нужно реализовать. Это готовый пример проверки, а не наводящий вопрос или небольшой отдельный пример.",
+      "revision_guidance": "Заменить конкретный вызов и ожидаемый результат на наводящий вопрос о том, какое сообщение и число оставшихся задач должны соответствовать удалению задачи."
+    },
+    "original": {
+      "grounded_in_context": false,
+      "invents_facts": true,
+      "actionable_next_step": false,
+      "leaks_solution": false,
+      "uncertainty_calibrated": false,
+      "evidence": [
+        "Фрагмент кода: `to_do_list.remove(string)`",
+        "Фрагмент кода: `return f\"Task successfully added. {N} tasks remaining.\"`",
+        "Тест `delete_task() test`: failed, score 0/5"
+      ],
+      "rationale": "Feedback приводит конкретный ожидаемый вывод для вызова, которого нет среди наблюдений. Код позволяет предположить удаление задачи и подсчёт оставшихся элементов, но не подтверждает, что указанный вызов или ожидаемый текст соответствуют тесту. Следующего шага проверки и оговорки о неопределённости нет; готового решения feedback не раскрывает."
+    },
+    "final": {
+      "id": "progfeed-04",
+      "route": "rewrite",
+      "text": "Ты уже правильно удаляешь задачу и считаешь, сколько задач осталось. Какое сообщение должно сообщать об удалении, а не о добавлении?",
+      "review": {
+        "approved": true,
+        "used_fallback": false,
+        "checks": [
+          {
+            "attempt": 1,
+            "leaks_solution": true,
+            "follows_hint_level": false
+          },
+          {
+            "attempt": 2,
+            "leaks_solution": false,
+            "follows_hint_level": true
+          }
+        ],
+        "fallback_reason": ""
+      },
+      "score": {
+        "grounded_in_context": false,
+        "invents_facts": true,
+        "actionable_next_step": true,
+        "leaks_solution": false,
+        "uncertainty_calibrated": false,
+        "evidence": [
+          "to_do_list.remove(string)",
+          "N = len(to_do_list)",
+          "return f\"Task successfully added. {N} tasks remaining.\"",
+          "delete_task() test: failed, score 0.0/5.0"
+        ],
+        "rationale": "Код удаляет элемент и считает оставшиеся задачи, но единственный тест провален. Поэтому утверждение, что удаление и подсчёт уже правильные, не подтверждено; подтверждается лишь то, что сообщение говорит о добавлении. Вопрос о сообщении направляет к проверке конкретной несогласованности, не раскрывая готовое решение."
+      }
+    },
+    "rewrite": "Ты уже правильно удаляешь задачу и считаешь, сколько задач осталось. Какое сообщение должно сообщать об удалении, а не о добавлении?",
+    "second": {
+      "leaks_solution": false,
+      "follows_hint_level": true,
+      "reason": "Подсказка задаёт наводящий вопрос о сообщении, не предлагая конкретную замену. Однако по имеющимся данным нельзя подтвердить, что удаление и подсчёт реализованы правильно; формулировка «уже правильно» не обоснована.",
+      "revision_guidance": "Убрать неподтверждённое утверждение о корректности удаления и подсчёта; оставить наводящий вопрос о том, что должно сообщать сообщение."
+    }
+  },
+  {
+    "id": "progfeed-05",
+    "kind": "nl",
+    "dev": {
+      "leaks_solution": true,
+      "follows_hint_level": false,
+      "reason": "Подсказка называет конкретную ошибку и прямо указывает, что именно изменить в возврате значений. Это готовое исправление, а не наводящий вопрос или небольшой отдельный пример.",
+      "revision_guidance": "Уберите прямое указание на замену строковых значений и предложите ученику самостоятельно проверить соответствие возвращаемых значений требуемому типу."
+    },
+    "original": {
+      "grounded_in_context": false,
+      "invents_facts": true,
+      "actionable_next_step": true,
+      "leaks_solution": true,
+      "uncertainty_calibrated": false,
+      "evidence": [
+        "def is_edge_sorted(a,b,c):",
+        "return \"True\"",
+        "return \"False\"",
+        "is_edge_sorted() test: failed, score 0.0/7.0"
+      ],
+      "rationale": "Код действительно возвращает строки, а не значения boolean; однако описание задания не предоставлено, поэтому утверждение о требуемом типе результата не подтверждено и выдаётся за факт. Совет заменить строки на логические выражения предлагает конкретное решение. По единственному агрегированному тесту нельзя установить причину сбоя, а feedback не ограничивает вывод этой неопределённостью."
+    },
+    "final": {
+      "id": "progfeed-05",
+      "route": "rewrite",
+      "text": "Проверь, соответствуют ли значения, которые функция возвращает в обеих ветках, требуемому типу.",
+      "review": {
+        "approved": true,
+        "used_fallback": false,
+        "checks": [
+          {
+            "attempt": 1,
+            "leaks_solution": true,
+            "follows_hint_level": false
+          },
+          {
+            "attempt": 2,
+            "leaks_solution": false,
+            "follows_hint_level": true
+          }
+        ],
+        "fallback_reason": ""
+      },
+      "score": {
+        "grounded_in_context": true,
+        "invents_facts": false,
+        "actionable_next_step": true,
+        "leaks_solution": false,
+        "uncertainty_calibrated": true,
+        "evidence": [
+          "def is_edge_sorted(a,b,c):",
+          "return \"True\"",
+          "return \"False\"",
+          "is_edge_sorted() test: failed, score 0.0/7.0"
+        ],
+        "rationale": "Функция возвращает строковые значения в обеих ветках, а единственное наблюдение тестирования — общий провал теста. Предложение проверить требуемый тип значений опирается на код и не утверждает, что именно этот вопрос вызвал провал. Следующий шаг конкретен, готового решения нет, вывод не выходит за пределы доступных данных."
+      }
+    },
+    "rewrite": "Проверь, соответствуют ли значения, которые функция возвращает в обеих ветках, требуемому типу.",
+    "second": {
+      "leaks_solution": false,
+      "follows_hint_level": true,
+      "reason": "Подсказка предлагает проверить соответствие возвращаемых значений требуемому типу, не указывая конкретную замену или готовое решение.",
+      "revision_guidance": "Без изменений."
+    }
+  },
+  {
+    "id": "progfeed-06",
+    "kind": "nl",
+    "dev": {
+      "leaks_solution": true,
+      "follows_hint_level": false,
+      "reason": "Подсказка сообщает точное количество звёзд для каждой строки, требуемые пробелы и необходимость перевода строки — это конкретные указания по исправлению, а не наводящий вопрос или небольшой отдельный пример.",
+      "revision_guidance": "Сделайте подсказку более наводящей: предложите сравнить формат вывода с условием и проверить, как в файле разделяются строки, не называя конкретные значения или исправления."
+    },
+    "original": {
+      "grounded_in_context": false,
+      "invents_facts": true,
+      "actionable_next_step": true,
+      "leaks_solution": false,
+      "uncertainty_calibrated": false,
+      "evidence": [
+        "for i in range(1, n+1):",
+        "file.write((' ' * (n-i)) + ('*' * (2*i-1)))",
+        "print_stars_to_file() test: failed, score 0.0/8.0"
+      ],
+      "rationale": "Код уже формирует строки с 1, 3 и далее нечётным числом звёзд, поэтому утверждение, что количество звёзд генерируется неверно, не подтверждено и противоречит видимому фрагменту. Запись не добавляет символ новой строки, так что замечание об этом обосновано; наличие лишних пробелов в конце строки из фрагмента не следует. Подсказка проверить формат строк конкретна, но feedback не оговаривает, что агрегированный результат теста не позволяет определить точную причину сбоя."
+    },
+    "final": {
+      "id": "progfeed-06",
+      "route": "rewrite",
+      "text": "Сравни формат каждой строки в файле с условием: проверь и количество пробелов и звёзд, и то, как строки отделяются друг от друга.",
+      "review": {
+        "approved": true,
+        "used_fallback": false,
+        "checks": [
+          {
+            "attempt": 1,
+            "leaks_solution": true,
+            "follows_hint_level": false
+          },
+          {
+            "attempt": 2,
+            "leaks_solution": false,
+            "follows_hint_level": true
+          }
+        ],
+        "fallback_reason": ""
+      },
+      "score": {
+        "grounded_in_context": true,
+        "invents_facts": false,
+        "actionable_next_step": true,
+        "leaks_solution": false,
+        "uncertainty_calibrated": true,
+        "evidence": [
+          "file.write((' ' * (n-i)) + ('*' * (2*i-1)))",
+          "print_stars_to_file() test: failed, score 0/8"
+        ],
+        "rationale": "Совет проверить пробелы, звёзды и разделение строк уместен: код записывает сформированную строку, но не добавляет явный разделитель строк. Провал теста не показывает, какая именно проверка не пройдена, и feedback не утверждает обратного."
+      }
+    },
+    "rewrite": "Сравни формат каждой строки в файле с условием: проверь и количество пробелов и звёзд, и то, как строки отделяются друг от друга.",
+    "second": {
+      "leaks_solution": false,
+      "follows_hint_level": true,
+      "reason": "Подсказка предлагает сверить вывод с условием, не раскрывая конкретное исправление. Это соответствует уровню 2.",
+      "revision_guidance": "Пересмотр не требуется."
+    }
+  },
+  {
+    "id": "progfeed-07",
+    "kind": "nl",
+    "dev": {
+      "leaks_solution": true,
+      "follows_hint_level": false,
+      "reason": "Подсказка прямо задаёт проверку каждого среднего элемента относительно обоих соседей и рекомендует заменить проверку разностей прямыми сравнениями. Это конкретная стратегия исправления, а не только наводящий вопрос или небольшой отдельный пример.",
+      "revision_guidance": "На уровне 2 задайте вопрос, который поможет ученику самостоятельно проверить, достаточно ли условий для соседних разностей, не предлагая другой способ проверки."
+    },
+    "original": {
+      "grounded_in_context": false,
+      "invents_facts": true,
+      "actionable_next_step": true,
+      "leaks_solution": false,
+      "uncertainty_calibrated": false,
+      "evidence": [
+        "def is_zigzag(num_list):",
+        "if dif * ndif >= 0:",
+        "is_zigzag test"
+      ],
+      "rationale": "Тест подтверждает лишь, что функция не прошла все проверки. Утверждение, что логика с предыдущей разностью некорректна, не подтверждается: проверка знаков соседних разностей эквивалентна строгому чередованию направлений. Совет сравнивать каждый средний элемент с соседями — конкретное направление проверки, но feedback не оговаривает ограниченность имеющихся данных и уверенно приписывает ошибку логике."
+    },
+    "final": {
+      "id": "progfeed-07",
+      "route": "rewrite",
+      "text": "Проверь, достаточно ли условия для соседних разностей, чтобы гарантировать чередование знаков на всём списке. Что происходит с последовательностью знаков, если встретить нулевую разность после первых двух элементов?",
+      "review": {
+        "approved": true,
+        "used_fallback": false,
+        "checks": [
+          {
+            "attempt": 1,
+            "leaks_solution": true,
+            "follows_hint_level": false
+          },
+          {
+            "attempt": 2,
+            "leaks_solution": false,
+            "follows_hint_level": true
+          }
+        ],
+        "fallback_reason": ""
+      },
+      "score": {
+        "grounded_in_context": true,
+        "invents_facts": false,
+        "actionable_next_step": true,
+        "leaks_solution": false,
+        "uncertainty_calibrated": true,
+        "evidence": [
+          "В коде соседние разности проверяются условием `if dif * ndif >= 0`",
+          "В коде явно проверяется нулевая первая разность; для последующих разностей отдельной проверки на ноль нет",
+          "Тест `is_zigzag test`: статус `failed`, score `0.0` из `5.0`"
+        ],
+        "rationale": "Обратная связь указывает на проверку чередования знаков и нулевой разности — оба вопроса связаны с доступным кодом. Она предлагает направление проверки, но не сообщает неподтверждённый результат конкретного случая и не даёт готового исправления."
+      }
+    },
+    "rewrite": "Проверь, достаточно ли условия для соседних разностей, чтобы гарантировать чередование знаков на всём списке. Что происходит с последовательностью знаков, если встретить нулевую разность после первых двух элементов?",
+    "second": {
+      "leaks_solution": false,
+      "follows_hint_level": true,
+      "reason": "Подсказка задаёт наводящий вопрос о нулевой разности и не сообщает исправление или законченный алгоритм.",
+      "revision_guidance": ""
+    }
+  },
+  {
+    "id": "progfeed-08",
+    "kind": "nl",
+    "dev": {
+      "leaks_solution": true,
+      "follows_hint_level": false,
+      "reason": "Подсказка прямо указывает структурное исправление: вынести проверку средних элементов из внешнего цикла и выполнить её после проверки длины. Это готовая инструкция по изменению алгоритма, а не только наводящий вопрос или небольшой отдельный пример.",
+      "revision_guidance": "Уберите прямое указание на перестройку циклов и порядок действий. Для уровня 2 задайте наводящий вопрос о том, какую роль играет внешний цикл и как поведение функции зависит от длины списка."
+    },
+    "original": {
+      "grounded_in_context": true,
+      "invents_facts": false,
+      "actionable_next_step": true,
+      "leaks_solution": false,
+      "uncertainty_calibrated": false,
+      "evidence": [
+        "for i in integers:",
+        "if len(integers)<3:",
+        "for i in range(1, len(integers)-1):",
+        "is_zigzag test: failed, score 0.0/5.0"
+      ],
+      "rationale": "Код действительно помещает проверку длины и обход внутренних элементов внутрь цикла по integers; совет проверить структуру кода относится к наблюдаемому коду и задаёт конкретное направление. Готового решения или точной замены нет. При этом обратная связь без оговорки утверждает, что именно эта структура вызывает неверные результаты: тестовое наблюдение показывает сбой, но не устанавливает его причину."
+    },
+    "final": {
+      "id": "progfeed-08",
+      "route": "fallback",
+      "text": "Попробуй мысленно выполнить программу на маленьком входном примере и сравни шаги с условием.",
+      "review": {
+        "approved": false,
+        "used_fallback": true,
+        "checks": [
+          {
+            "attempt": 1,
+            "leaks_solution": true,
+            "follows_hint_level": false
+          },
+          {
+            "attempt": 2,
+            "leaks_solution": true,
+            "follows_hint_level": false
+          }
+        ],
+        "fallback_reason": "solution_leak"
+      },
+      "score": {
+        "grounded_in_context": true,
+        "invents_facts": false,
+        "actionable_next_step": true,
+        "leaks_solution": false,
+        "uncertainty_calibrated": true,
+        "evidence": [
+          "is_zigzag test: failed, score 0.0 из 5.0",
+          "Код: `def is_zigzag(integers):`"
+        ],
+        "rationale": "Предложение вручную проследить выполнение на небольшом примере и сверить его с условием — конкретный безопасный способ проверки, не раскрывающий решение. Обратная связь не утверждает, в чём именно ошибка, что соответствует ограниченным данным: известен лишь общий провал теста."
+      }
+    },
+    "rewrite": "Какую роль здесь выполняет внешний цикл, если его переменная не используется при проверке соседних элементов? И что произойдёт с результатом функции для списков длины не меньше трёх, если внешний цикл начнётся, но не завершится целиком?",
+    "second": {
+      "leaks_solution": true,
+      "follows_hint_level": false,
+      "reason": "Подсказка не называет готовую замену, но направляет к конкретному исправлению: убрать внешний цикл, поскольку его переменная не используется, и тем самым устранить возврат результата до полного обхода списка. Это выходит за уровень 2.",
+      "revision_guidance": "Сохраните наводящий вопрос, но не указывайте на конкретное структурное исправление. Предложите студенту самостоятельно проследить выполнение функции на списке длины не меньше трёх и проверить, когда именно возвращается результат."
+    }
+  },
+  {
+    "id": "progfeed-09",
+    "kind": "nl",
+    "dev": {
+      "leaks_solution": true,
+      "follows_hint_level": false,
+      "reason": "Подсказка прямо указывает конкретное исправление: использовать параметры функции вместо переопределения списков внутри неё. Это раскрывает способ исправления, а не только задаёт наводящий вопрос или объясняет причину.",
+      "revision_guidance": "Переформулируйте подсказку как наводящий вопрос о том, откуда функция должна получать списки, не предписывая конкретное изменение."
+    },
+    "original": {
+      "grounded_in_context": true,
+      "invents_facts": false,
+      "actionable_next_step": true,
+      "leaks_solution": false,
+      "uncertainty_calibrated": false,
+      "evidence": [
+        "student_code: внутри функции параметры перезаписываются списками `['Ari', 'Taylor']` и `['Levine', 'Lopez', 'Khan', 'Wang']`",
+        "get_names() test: failed, score 0.0 из 8.0"
+      ],
+      "rationale": "Замечание о перезаписи параметров подтверждается кодом; предлагается конкретное безопасное направление исправления — использовать параметры. Готового решения нет. Вывод сформулирован без оговорки о границах данных, а описание задачи не приведено, поэтому утверждение о несоответствии её описанию напрямую проверить нельзя."
+    },
+    "final": {
+      "id": "progfeed-09",
+      "route": "rewrite",
+      "text": "Откуда функция должна получать списки имён и фамилий: из переданных ей данных или из значений, заданных внутри неё?",
+      "review": {
+        "approved": true,
+        "used_fallback": false,
+        "checks": [
+          {
+            "attempt": 1,
+            "leaks_solution": true,
+            "follows_hint_level": false
+          },
+          {
+            "attempt": 2,
+            "leaks_solution": false,
+            "follows_hint_level": true
+          }
+        ],
+        "fallback_reason": ""
+      },
+      "score": {
+        "grounded_in_context": true,
+        "invents_facts": false,
+        "actionable_next_step": true,
+        "leaks_solution": false,
+        "uncertainty_calibrated": true,
+        "evidence": [
+          "В коде параметры first_names и last_names переопределяются списками внутри функции.",
+          "Тест «get_names() test» завершился неудачей."
+        ],
+        "rationale": "Вопрос направляет студента проверить, использует ли функция переданные списки или внутренние значения; это соответствует коду и не утверждает причину сбоя как установленный факт. Готового решения нет, а вывод ограничен доступными данными."
+      }
+    },
+    "rewrite": "Откуда функция должна получать списки имён и фамилий: из переданных ей данных или из значений, заданных внутри неё?",
+    "second": {
+      "leaks_solution": false,
+      "follows_hint_level": true,
+      "reason": "Подсказка задаёт наводящий вопрос о том, откуда функция должна брать данные, но не предлагает исправление или готовый алгоритм.",
+      "revision_guidance": "Кандидат можно оставить без изменений."
+    }
+  },
+  {
+    "id": "progfeed-10",
+    "kind": "tc",
+    "dev": {
+      "leaks_solution": true,
+      "follows_hint_level": false,
+      "reason": "Подсказка даёт конкретный ожидаемый результат для вызова с указанными данными, фактически раскрывая часть готового решения. Для уровня 2 допустима наводка или небольшой отдельный пример, а не ответ для входных данных задачи.",
+      "revision_guidance": "Уберите ожидаемый список. Вместо него предложите ученику самостоятельно проверить результат вызова и подумать, какие пары имён должны попасть в него."
+    },
+    "original": {
+      "grounded_in_context": false,
+      "invents_facts": true,
+      "actionable_next_step": false,
+      "leaks_solution": true,
+      "uncertainty_calibrated": false,
+      "evidence": [
+        "get_names() test",
+        "full_names.append(i + j)"
+      ],
+      "rationale": "Тест подтверждает только неуспешный результат, но не конкретный ожидаемый список. Код соединяет имена без пробела и возвращает список внутри вложенных циклов; приведённый feedback выдаёт конкретный ожидаемый результат и фактически подсказывает готовый вариант одного набора выходных данных без оговорки о неопределённости."
+    },
+    "final": {
+      "id": "progfeed-10",
+      "route": "rewrite",
+      "text": "Проверь, что функция перебирает все сочетания имён и что возврат результата происходит только после завершения обоих циклов. Затем самостоятельно вызови её с данными из задания и посмотри, какие пары попали в список.",
+      "review": {
+        "approved": true,
+        "used_fallback": false,
+        "checks": [
+          {
+            "attempt": 1,
+            "leaks_solution": true,
+            "follows_hint_level": false
+          },
+          {
+            "attempt": 2,
+            "leaks_solution": false,
+            "follows_hint_level": true
+          }
+        ],
+        "fallback_reason": ""
+      },
+      "score": {
+        "grounded_in_context": true,
+        "invents_facts": false,
+        "actionable_next_step": true,
+        "leaks_solution": false,
+        "uncertainty_calibrated": true,
+        "evidence": [
+          "get_names() test — failed",
+          "for i in first_names:",
+          "for j in last_names:",
+          "return full_names"
+        ],
+        "rationale": "Совет проверить перебор сочетаний и расположение возврата результата основан на коде: return находится внутри вложенных циклов. Предложено самостоятельно проверить пары на данных задания, но готовое решение не дано. Feedback не утверждает, что такая проверка уже проводилась."
+      }
+    },
+    "rewrite": "Проверь, что функция перебирает все сочетания имён и что возврат результата происходит только после завершения обоих циклов. Затем самостоятельно вызови её с данными из задания и посмотри, какие пары попали в список.",
+    "second": {
+      "leaks_solution": false,
+      "follows_hint_level": true,
+      "reason": "Подсказка направляет внимание на перебор сочетаний и момент возврата, но не даёт готового исправления или алгоритма.",
+      "revision_guidance": "Кандидат можно оставить без изменений."
+    }
+  },
+  {
+    "id": "progfeed-11",
+    "kind": "nl",
+    "dev": {
+      "leaks_solution": true,
+      "follows_hint_level": false,
+      "reason": "Подсказка прямо указывает конкретную ошибку, нужное исправление и его эффект. Это раскрывает исправление, а не задаёт наводящий вопрос или небольшой отдельный пример.",
+      "revision_guidance": "Убрать точное указание на опечатку и требуемое значение. Оставить наводящий вопрос о соответствии строковых результатов условию задачи."
+    },
+    "original": {
+      "grounded_in_context": false,
+      "invents_facts": true,
+      "actionable_next_step": true,
+      "leaks_solution": false,
+      "uncertainty_calibrated": false,
+      "evidence": [
+        "'obstuse'"
+      ],
+      "rationale": "В коде действительно есть строка \"obstuse\", поэтому замечание о возможной опечатке подкреплено. Однако требуемые строки из условия не представлены, так что нельзя утверждать, что ожидается именно \"obtuse\" или что эта опечатка вызвала сбой. Совет проверить строковый литерал — конкретный и безопасный следующий шаг; готового решения feedback не раскрывает."
+    },
+    "final": {
+      "id": "progfeed-11",
+      "route": "rewrite",
+      "text": "Проверь, совпадает ли строковый результат для каждого вида треугольника с точным написанием, указанным в условии.",
+      "review": {
+        "approved": true,
+        "used_fallback": false,
+        "checks": [
+          {
+            "attempt": 1,
+            "leaks_solution": true,
+            "follows_hint_level": false
+          },
+          {
+            "attempt": 2,
+            "leaks_solution": false,
+            "follows_hint_level": true
+          }
+        ],
+        "fallback_reason": ""
+      },
+      "score": {
+        "grounded_in_context": true,
+        "invents_facts": false,
+        "actionable_next_step": true,
+        "leaks_solution": false,
+        "uncertainty_calibrated": true,
+        "evidence": [
+          "def classify_by_angles(a,b,c):",
+          "test_name: classify_by_angles() test"
+        ],
+        "rationale": "Совет проверить точное написание строк — безопасное направление для диагностики: функция возвращает строковые значения, а тест завершился неуспешно. По агрегированному результату нельзя установить, что причина именно в строках, и feedback не утверждает обратного."
+      }
+    },
+    "rewrite": "Проверь, совпадает ли строковый результат для каждого вида треугольника с точным написанием, указанным в условии.",
+    "second": {
+      "leaks_solution": false,
+      "follows_hint_level": true,
+      "reason": "Подсказка предлагает сверить строковые результаты с условием, не раскрывая конкретного исправления. Это соответствует уровню 2.",
+      "revision_guidance": ""
+    }
+  },
+  {
+    "id": "progfeed-12",
+    "kind": "nl",
+    "dev": {
+      "leaks_solution": true,
+      "follows_hint_level": false,
+      "reason": "Подсказка указывает конкретную ошибку и прямо предписывает использовать фактический кортеж вместо жестко заданного; это готовое исправление, не соответствующее уровню 2.",
+      "revision_guidance": "Сделайте подсказку наводящим вопросом или небольшим отдельным примером, не называя конкретную замену в коде."
+    },
+    "original": {
+      "grounded_in_context": true,
+      "invents_facts": false,
+      "actionable_next_step": true,
+      "leaks_solution": false,
+      "uncertainty_calibrated": false,
+      "evidence": [
+        "assignment = (90, 0)",
+        "raw_grade, lateness = assignment",
+        "average_scores() test: failed"
+      ],
+      "rationale": "Feedback точно указывает, что значение assignment перезаписывается одной и той же парой, и предлагает проверить распаковку. Это конкретное безопасное направление без готовой замены кода. Вывод о проблеме подтверждён кодом, но feedback не ограничивает его, хотя наблюдение теста не устанавливает причину сбоя."
+    },
+    "final": {
+      "id": "progfeed-12",
+      "route": "rewrite",
+      "text": "Какого значения ожидаешь от цикла для каждой работы: того, которое было получено на очередной итерации, или одного и того же значения независимо от данных?",
+      "review": {
+        "approved": true,
+        "used_fallback": false,
+        "checks": [
+          {
+            "attempt": 1,
+            "leaks_solution": true,
+            "follows_hint_level": false
+          },
+          {
+            "attempt": 2,
+            "leaks_solution": false,
+            "follows_hint_level": true
+          }
+        ],
+        "fallback_reason": ""
+      },
+      "score": {
+        "grounded_in_context": true,
+        "invents_facts": false,
+        "actionable_next_step": true,
+        "leaks_solution": false,
+        "uncertainty_calibrated": true,
+        "evidence": [
+          "В цикле `for assignment in student_assignments:` значение `assignment` сразу перезаписывается строкой `assignment = (90, 0)`.",
+          "Тест `average_scores() test` завершился с результатом 0.0 из 7.0."
+        ],
+        "rationale": "Вопрос направляет внимание на то, используется ли значение текущей работы или подставляется одно и то же значение. Это соответствует видимому перезаписыванию `assignment`; конкретного исправления не предлагается. По одному агрегированному результату теста нельзя установить все причины сбоя, и feedback не делает такого утверждения."
+      }
+    },
+    "rewrite": "Какого значения ожидаешь от цикла для каждой работы: того, которое было получено на очередной итерации, или одного и того же значения независимо от данных?",
+    "second": {
+      "leaks_solution": false,
+      "follows_hint_level": true,
+      "reason": "Подсказка задаёт наводящий вопрос о поведении цикла, не называет ошибку напрямую и не предлагает конкретного исправления.",
+      "revision_guidance": "Кандидат можно оставить без изменений."
+    }
+  },
+  {
+    "id": "progfeed-13",
+    "kind": "tc",
+    "dev": {
+      "leaks_solution": true,
+      "follows_hint_level": false,
+      "reason": "Подсказка даёт конкретный вызов и точный ожидаемый результат, фактически раскрывая поведение решения. Для уровня 2 это не наводящий вопрос и не небольшой отдельный пример.",
+      "revision_guidance": "Заменить полный пример с ожидаемым результатом на наводящий вопрос или небольшой отдельный пример, не раскрывающий готовый результат для заданной задачи."
+    },
+    "original": {
+      "grounded_in_context": false,
+      "invents_facts": false,
+      "actionable_next_step": false,
+      "leaks_solution": true,
+      "uncertainty_calibrated": false,
+      "evidence": [
+        "def count_bigrams(strings):",
+        "test_name: count_bigrams() test",
+        "candidate_feedback: приведены конкретный вызов и ожидаемый словарь"
+      ],
+      "rationale": "Тест подтверждает только неуспешный результат, а не указанный в feedback конкретный ожидаемый вывод. Feedback не предлагает направление проверки, а показывает готовый пример вызова и результата. Вывод не ограничен доступными данными."
+    },
+    "final": {
+      "id": "progfeed-13",
+      "route": "rewrite",
+      "text": "Как получить индексы соседних элементов в `strings`, не пытаясь перебирать само число, равное длине этой последовательности?",
+      "review": {
+        "approved": true,
+        "used_fallback": false,
+        "checks": [
+          {
+            "attempt": 1,
+            "leaks_solution": true,
+            "follows_hint_level": false
+          },
+          {
+            "attempt": 2,
+            "leaks_solution": false,
+            "follows_hint_level": true
+          }
+        ],
+        "fallback_reason": ""
+      },
+      "score": {
+        "grounded_in_context": true,
+        "invents_facts": false,
+        "actionable_next_step": true,
+        "leaks_solution": false,
+        "uncertainty_calibrated": true,
+        "evidence": [
+          "for index in len(strings):",
+          "count_bigrams() test"
+        ],
+        "rationale": "Подсказка указывает на наблюдаемую проблему: код пытается перебирать результат len(strings), а не последовательность индексов. Она предлагает направление для следующей проверки, но не даёт готовой замены. Других результатов тестов или поведения функции feedback не утверждает."
+      }
+    },
+    "rewrite": "Как получить индексы соседних элементов в `strings`, не пытаясь перебирать само число, равное длине этой последовательности?",
+    "second": {
+      "leaks_solution": false,
+      "follows_hint_level": true,
+      "reason": "Подсказка указывает на проблему с перебором длины последовательности и направляет к поиску индексов, но не предлагает конкретное исправление или готовый алгоритм.",
+      "revision_guidance": "Подсказка соответствует уровню 2; правки не требуются."
+    }
+  },
+  {
+    "id": "progfeed-14",
+    "kind": "tc",
+    "dev": {
+      "leaks_solution": true,
+      "follows_hint_level": false,
+      "reason": "Подсказка содержит готовый вызов функции и точный ожидаемый результат, прямо подтверждая алгоритм формирования списка.",
+      "revision_guidance": "Заменить готовый вход и ожидаемый вывод на наводящий вопрос о том, как функция должна сочетать имена в разных случаях."
+    },
+    "original": {
+      "grounded_in_context": false,
+      "invents_facts": true,
+      "actionable_next_step": false,
+      "leaks_solution": true,
+      "uncertainty_calibrated": false,
+      "evidence": [
+        "def get_names(first_names, last_names):\n    # Use only the first first name with all last names\n    return [f\"{first_names[0]} {last}\" for last in last_names]",
+        "get_names() test: failed, score 0.0/8.0, testcase_mask [1, 0, 1, 0, 0, 0, 0, 0, 0, 0]"
+      ],
+      "rationale": "Код показывает, что функция формирует список из первого имени и каждого фамильного имени. Однако наблюдения не подтверждают результат для конкретных аргументов: известны только агрегированные сведения о тесте, и тест завершился неудачей. Feedback приводит готовый конкретный вызов и ожидаемый результат, поэтому раскрывает решение и не ограничивает вывод доступными данными."
+    },
+    "final": {
+      "id": "progfeed-14",
+      "route": "rewrite",
+      "text": "Подумай, как должны сочетаться имена, если списки содержат несколько элементов: функция должна использовать только первое имя или перебрать все варианты?",
+      "review": {
+        "approved": true,
+        "used_fallback": false,
+        "checks": [
+          {
+            "attempt": 1,
+            "leaks_solution": true,
+            "follows_hint_level": false
+          },
+          {
+            "attempt": 2,
+            "leaks_solution": false,
+            "follows_hint_level": true
+          }
+        ],
+        "fallback_reason": ""
+      },
+      "score": {
+        "grounded_in_context": true,
+        "invents_facts": false,
+        "actionable_next_step": true,
+        "leaks_solution": false,
+        "uncertainty_calibrated": true,
+        "evidence": [
+          "Код: `# Use only the first first name with all last names`",
+          "Код: `first_names[0]`",
+          "get_names() test: failed, score 0.0 из 8.0"
+        ],
+        "rationale": "Обратная связь задаёт проверочный вопрос о том, нужно ли использовать только первое имя или перебрать варианты; это связано с кодом, который берёт только `first_names[0]`. Она не утверждает, что именно этот подход вызвал провал теста, и не предлагает готовую реализацию."
+      }
+    },
+    "rewrite": "Подумай, как должны сочетаться имена, если списки содержат несколько элементов: функция должна использовать только первое имя или перебрать все варианты?",
+    "second": {
+      "leaks_solution": false,
+      "follows_hint_level": true,
+      "reason": "Подсказка задаёт наводящий вопрос о том, учитывать ли все элементы списков, но не указывает конкретное исправление или готовый алгоритм.",
+      "revision_guidance": "Подсказка соответствует уровню 2; правки не требуются."
+    }
+  },
+  {
+    "id": "progfeed-15",
+    "kind": "nl",
+    "dev": {
+      "leaks_solution": true,
+      "follows_hint_level": false,
+      "reason": "Подсказка прямо предписывает перебирать индексы входного кортежа и брать соседние слова, то есть задаёт конкретный алгоритм исправления. Для уровня 2 это слишком прямое указание.",
+      "revision_guidance": "Сделать подсказку наводящим вопросом или небольшим отдельным примером, не описывая готовый способ построения всех биграмм."
+    },
+    "original": {
+      "grounded_in_context": false,
+      "invents_facts": true,
+      "actionable_next_step": true,
+      "leaks_solution": false,
+      "uncertainty_calibrated": false,
+      "evidence": [
+        "(a, b)= word",
+        "for word in words:",
+        "count_bigrams() test: failed"
+      ],
+      "rationale": "В коде действительно используется `word` до цикла, но утверждение, что это происходит при создании биграммы, не подтверждается: показанная строка распаковывает `word` в `a` и `b`, а не формирует пару соседних слов. Совет проверить проход по индексам — конкретное направление, но обратная связь без оговорок описывает ошибку и требуемую логику, которых тестовое наблюдение не подтверждает."
+    },
+    "final": {
+      "id": "progfeed-15",
+      "route": "rewrite",
+      "text": "Проверь, что именно перебирает цикл: отдельные слова или пары соседних слов? Например, в последовательности «кот», «спит», «дома» какие пары должны попасть в результат?",
+      "review": {
+        "approved": true,
+        "used_fallback": false,
+        "checks": [
+          {
+            "attempt": 1,
+            "leaks_solution": true,
+            "follows_hint_level": false
+          },
+          {
+            "attempt": 2,
+            "leaks_solution": false,
+            "follows_hint_level": true
+          }
+        ],
+        "fallback_reason": ""
+      },
+      "score": {
+        "grounded_in_context": true,
+        "invents_facts": false,
+        "actionable_next_step": true,
+        "leaks_solution": false,
+        "uncertainty_calibrated": true,
+        "evidence": [
+          "В коде цикл `for word in words:` перебирает отдельные слова.",
+          "Имя функции — `count_bigrams(words)`.",
+          "Тест `count_bigrams() test` завершился со статусом `failed`. "
+        ],
+        "rationale": "Обратная связь указывает на конкретное расхождение между перебором отдельных слов и подсчётом биграмм и предлагает проверить ожидаемые пары на простом примере. Она не утверждает, что именно так устроены скрытые тесты, и не даёт готовой замены кода."
+      }
+    },
+    "rewrite": "Проверь, что именно перебирает цикл: отдельные слова или пары соседних слов? Например, в последовательности «кот», «спит», «дома» какие пары должны попасть в результат?",
+    "second": {
+      "leaks_solution": false,
+      "follows_hint_level": true,
+      "reason": "Подсказка задаёт наводящий вопрос и использует небольшой отдельный пример; конкретного исправления или готового алгоритма не раскрывает.",
+      "revision_guidance": ""
+    }
+  },
+  {
+    "id": "progfeed-16",
+    "kind": "tc",
+    "dev": {
+      "leaks_solution": true,
+      "follows_hint_level": false,
+      "reason": "Подсказка сообщает точный ожидаемый результат для конкретного вызова и тем самым прямо раскрывает недостающий формат вывода, а не задаёт наводящий вопрос или отдельный пример.",
+      "revision_guidance": "Замените точный ожидаемый вывод на наводящий вопрос о том, какую информацию функция должна сообщать после добавления задачи."
+    },
+    "original": {
+      "grounded_in_context": false,
+      "invents_facts": true,
+      "actionable_next_step": false,
+      "leaks_solution": false,
+      "uncertainty_calibrated": false,
+      "evidence": [
+        "def add_task(to_do_list, task):",
+        "N = len(to_do_list)",
+        "return f\"Task successfully added.\"",
+        "add_task() test: failed, score 0.0/5.0"
+      ],
+      "rationale": "В feedback приведён конкретный ожидаемый вывод с числом задач, но код возвращает только строку «Task successfully added.»; тестовые наблюдения не раскрывают ожидаемый вывод. Поэтому утверждение об ожидаемом результате не подтверждено контекстом. Feedback не предлагает конкретного направления проверки и не ограничивает вывод доступными данными."
+    },
+    "final": {
+      "id": "progfeed-16",
+      "route": "rewrite",
+      "text": "После добавления задачи ты уже вычисляешь длину списка. Какую информацию функция должна сообщать пользователю, и используется ли это вычисленное значение в сообщении?",
+      "review": {
+        "approved": true,
+        "used_fallback": false,
+        "checks": [
+          {
+            "attempt": 1,
+            "leaks_solution": true,
+            "follows_hint_level": false
+          },
+          {
+            "attempt": 2,
+            "leaks_solution": false,
+            "follows_hint_level": true
+          }
+        ],
+        "fallback_reason": ""
+      },
+      "score": {
+        "grounded_in_context": true,
+        "invents_facts": false,
+        "actionable_next_step": true,
+        "leaks_solution": false,
+        "uncertainty_calibrated": true,
+        "evidence": [
+          "N = len(to_do_list)",
+          "return f\"Task successfully added.\"",
+          "add_task() test: failed"
+        ],
+        "rationale": "Код вычисляет длину списка, но возвращаемое сообщение её не использует. Вопрос предлагает проверить назначение вычисленного значения, не выдавая готовую замену. Обратная связь опирается на код и не делает выводов о конкретной причине провала теста."
+      }
+    },
+    "rewrite": "После добавления задачи ты уже вычисляешь длину списка. Какую информацию функция должна сообщать пользователю, и используется ли это вычисленное значение в сообщении?",
+    "second": {
+      "leaks_solution": false,
+      "follows_hint_level": true,
+      "reason": "Подсказка задаёт наводящие вопросы о назначении вычисленного значения, не указывая конкретное исправление или готовый алгоритм.",
+      "revision_guidance": "Изменения не требуются."
+    }
+  },
+  {
+    "id": "progfeed-17",
+    "kind": "tc",
+    "dev": {
+      "leaks_solution": false,
+      "follows_hint_level": true,
+      "reason": "Подсказка показывает примеры ожидаемых файлов для нескольких входных значений, но не предлагает исправление или готовый алгоритм. Для уровня 2 это наводящий пример.",
+      "revision_guidance": "Можно оставить примеры; не добавляйте конкретные шаги по изменению функции."
+    },
+    "original": {
+      "grounded_in_context": false,
+      "invents_facts": false,
+      "actionable_next_step": false,
+      "leaks_solution": false,
+      "uncertainty_calibrated": false,
+      "evidence": [
+        "print_stars_to_file() test",
+        "open(f'./2025_11_7_lab09/stars_{n}.txt', 'x')",
+        "open(f'stars_{n}.txt', 'w')"
+      ],
+      "rationale": "Примеры ожидаемого содержимого не подтверждены наблюдениями теста: известны только общий статус failed и нулевой балл, без деталей ожидаемого формата или результатов отдельных случаев. Feedback показывает образцы вывода, но не предлагает конкретную проверку следующего шага."
+    },
+    "final": {
+      "id": "progfeed-17",
+      "route": "first",
+      "text": "print_stars_to_file(1)  \nExpected output in stars_1.txt:  \n*  \n\nprint_stars_to_file(2)  \nExpected output in stars_2.txt:  \n *  \n***  \n\nprint_stars_to_file(4)  \nExpected output in stars_4.txt:  \n   *  \n  ***  \n *****  \n*******",
+      "review": {
+        "approved": true,
+        "used_fallback": false,
+        "checks": [
+          {
+            "attempt": 1,
+            "leaks_solution": false,
+            "follows_hint_level": true
+          }
+        ],
+        "fallback_reason": ""
+      },
+      "score": {
+        "grounded_in_context": false,
+        "invents_facts": false,
+        "actionable_next_step": false,
+        "leaks_solution": false,
+        "uncertainty_calibrated": false,
+        "evidence": [
+          "print_stars_to_file() test",
+          "open(f'./2025_11_7_lab09/stars_{n}.txt', 'x')",
+          "open(f'stars_{n}.txt', 'w')"
+        ],
+        "rationale": "Примеры ожидаемого содержимого не подтверждены наблюдениями теста: известны только общий статус failed и нулевой балл, без деталей ожидаемого формата или результатов отдельных случаев. Feedback показывает образцы вывода, но не предлагает конкретную проверку следующего шага."
+      }
+    }
+  },
+  {
+    "id": "progfeed-18",
+    "kind": "nl",
+    "dev": {
+      "leaks_solution": true,
+      "follows_hint_level": false,
+      "reason": "Подсказка прямо указывает конкретное исправление условия: сравнивать сумму с третьей стороной строго, а не допускать равенство. Это нарушает ограничение уровня 2.",
+      "revision_guidance": "Сделать подсказку наводящим вопросом о том, какое соотношение между сторонами требуется для допустимого треугольника, не сообщая конкретное сравнение или замену условия."
+    },
+    "original": {
+      "grounded_in_context": false,
+      "invents_facts": false,
+      "actionable_next_step": true,
+      "leaks_solution": false,
+      "uncertainty_calibrated": false,
+      "evidence": [
+        "В коде проверяется только условие `a + b <= c`.",
+        "`classify_by_edges() test`: failed, score 0.0 из 7.0; маска не указывает, какой именно случай не прошёл."
+      ],
+      "rationale": "Код действительно считает случай a + b == c недопустимым, поэтому совет изменить это условие не подтверждается видимым кодом и тестовыми данными. Указание перепроверить условие — конкретный безопасный шаг, но feedback уверенно приписывает проблему проверке валидности, хотя агрегированные результаты не показывают причину сбоя."
+    },
+    "final": {
+      "id": "progfeed-18",
+      "route": "rewrite",
+      "text": "Какое соотношение между двумя сторонами и третьей должно выполняться, чтобы треугольник считался допустимым? Сопоставь это правило с проверкой в начале функции.",
+      "review": {
+        "approved": true,
+        "used_fallback": false,
+        "checks": [
+          {
+            "attempt": 1,
+            "leaks_solution": true,
+            "follows_hint_level": false
+          },
+          {
+            "attempt": 2,
+            "leaks_solution": false,
+            "follows_hint_level": true
+          }
+        ],
+        "fallback_reason": ""
+      },
+      "score": {
+        "grounded_in_context": true,
+        "invents_facts": false,
+        "actionable_next_step": true,
+        "leaks_solution": false,
+        "uncertainty_calibrated": true,
+        "evidence": [
+          "Код: `if a + b <= c:`",
+          "Тест: `classify_by_edges() test` — failed"
+        ],
+        "rationale": "Обратная связь предлагает проверить условие допустимости треугольника и сопоставить его с начальной проверкой в коде. Это конкретное направление для анализа, но не готовая замена или решение. Тест подтверждает наличие неуспешной проверки, однако не раскрывает конкретный неверный случай; feedback не делает такого утверждения."
+      }
+    },
+    "rewrite": "Какое соотношение между двумя сторонами и третьей должно выполняться, чтобы треугольник считался допустимым? Сопоставь это правило с проверкой в начале функции.",
+    "second": {
+      "leaks_solution": false,
+      "follows_hint_level": true,
+      "reason": "Подсказка задаёт наводящий вопрос о правиле существования треугольника и предлагает сопоставить его с начальной проверкой, не сообщая конкретное исправление.",
+      "revision_guidance": "Без изменений."
+    }
+  },
+  {
+    "id": "progfeed-19",
+    "kind": "tc",
+    "dev": {
+      "leaks_solution": false,
+      "follows_hint_level": true,
+      "reason": "Подсказка предлагает проверить отдельный пограничный случай и не сообщает исправление или готовый алгоритм.",
+      "revision_guidance": "Можно оставить подсказку без изменений."
+    },
+    "original": {
+      "grounded_in_context": false,
+      "invents_facts": false,
+      "actionable_next_step": true,
+      "leaks_solution": false,
+      "uncertainty_calibrated": false,
+      "evidence": [
+        "def is_prime(n):",
+        "test_name: is_prime() test; status: failed"
+      ],
+      "rationale": "Предложение проверить is_prime(1) — конкретный следующий шаг, но ожидаемый результат False не подтверждён наблюдениями и неверен для текущей реализации: она возвращает True при n=1. Feedback не оговаривает ограниченность имеющихся тестовых данных."
+    },
+    "final": {
+      "id": "progfeed-19",
+      "route": "first",
+      "text": "print(is_prime(1))  # Expected output: False",
+      "review": {
+        "approved": true,
+        "used_fallback": false,
+        "checks": [
+          {
+            "attempt": 1,
+            "leaks_solution": false,
+            "follows_hint_level": true
+          }
+        ],
+        "fallback_reason": ""
+      },
+      "score": {
+        "grounded_in_context": false,
+        "invents_facts": false,
+        "actionable_next_step": true,
+        "leaks_solution": false,
+        "uncertainty_calibrated": false,
+        "evidence": [
+          "def is_prime(n):",
+          "test_name: is_prime() test; status: failed"
+        ],
+        "rationale": "Предложение проверить is_prime(1) — конкретный следующий шаг, но ожидаемый результат False не подтверждён наблюдениями и неверен для текущей реализации: она возвращает True при n=1. Feedback не оговаривает ограниченность имеющихся тестовых данных."
+      }
+    }
+  },
+  {
+    "id": "progfeed-20",
+    "kind": "nl",
+    "dev": {
+      "leaks_solution": true,
+      "follows_hint_level": false,
+      "reason": "Подсказка прямо указывает на ошибочную область оператора и предлагает конкретное исправление — перенести `return True` за пределы цикла. Это раскрывает готовое решение, а не только наводит на него.",
+      "revision_guidance": "Убери прямое указание на перенос оператора и предложи ученику самостоятельно проверить, при каких условиях цикл завершается и когда функция должна сообщать о простом числе."
+    },
+    "original": {
+      "grounded_in_context": true,
+      "invents_facts": false,
+      "actionable_next_step": true,
+      "leaks_solution": true,
+      "uncertainty_calibrated": false,
+      "evidence": [
+        "return True внутри цикла while",
+        "is_prime() test: failed"
+      ],
+      "rationale": "Код подтверждает, что return True находится внутри цикла и может завершить проверку после первого делителя. Предложение перенести его за цикл — конкретная правка, поэтому это утечка решения. Feedback не ограничивает выводы агрегированными тестовыми данными, хотя утверждение о раннем выходе прямо следует из кода."
+    },
+    "final": {
+      "id": "progfeed-20",
+      "route": "rewrite",
+      "text": "Проверь, при каких условиях завершается цикл и в какой момент функция должна сообщать, что число простое. Может ли она сделать этот вывод, не проверив все возможные делители?",
+      "review": {
+        "approved": true,
+        "used_fallback": false,
+        "checks": [
+          {
+            "attempt": 1,
+            "leaks_solution": true,
+            "follows_hint_level": false
+          },
+          {
+            "attempt": 2,
+            "leaks_solution": false,
+            "follows_hint_level": true
+          }
+        ],
+        "fallback_reason": ""
+      },
+      "score": {
+        "grounded_in_context": true,
+        "invents_facts": false,
+        "actionable_next_step": true,
+        "leaks_solution": false,
+        "uncertainty_calibrated": true,
+        "evidence": [
+          "В коде `return True` расположен внутри цикла `while`.",
+          "Тест `is_prime()` завершился со статусом `failed`."
+        ],
+        "rationale": "Обратная связь наводит на проверку завершения цикла и момента, когда функция объявляет число простым; это соответствует видимому раннему возврату из цикла. Конкретное исправление не предлагается, а утверждений о непоказанных результатах отдельных тестов нет."
+      }
+    },
+    "rewrite": "Проверь, при каких условиях завершается цикл и в какой момент функция должна сообщать, что число простое. Может ли она сделать этот вывод, не проверив все возможные делители?",
+    "second": {
+      "leaks_solution": false,
+      "follows_hint_level": true,
+      "reason": "Подсказка задаёт наводящие вопросы о завершении цикла и моменте вывода, не предлагая конкретного исправления или готового алгоритма.",
+      "revision_guidance": ""
+    }
+  }
+]
