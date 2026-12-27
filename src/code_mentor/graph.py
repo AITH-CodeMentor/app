@@ -162,7 +162,7 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
     def wait_for_student(s: MentorState, prompt: dict) -> tuple[Any, dict]:
         start = s.get("tutoring_turn", 0)
         history = list(s.get("tutoring_history", []))
-        updates = {}
+        updates = {"hint_request": {}}
         reply = prompt.get("message") or prompt.get("hint", "")
         response = interrupt(prompt)
         cached = None
@@ -189,13 +189,15 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
             else:
                 choice, turn = resolve_message(llm, s, prompt, history, reply, text)
                 if choice is not None:
+                    updates["hint_request"] = choice.pop("hint_request", {})
                     return choice, {**updates, "student_intent": turn["intent"], "student_message": text}
                 profiles.save_tutoring_turn(student, session, start + index, turn)
             reply = turn["answer"]
-            history = [*history[-5:], {key: value for key, value in turn.items() if key != "fallback_reason"}]
+            if turn["intent"] != "unknown":
+                history = [*history[-5:], {key: value for key, value in turn.items() if key != "fallback_reason"}]
             index += 1
-            updates = {"tutoring_turn": start + index, "tutoring_history": history,
-                       "student_message": text, "student_intent": turn["intent"],
+            updates = {"tutoring_turn": start + index, "tutoring_history": history, "hint_request": {},
+                       "student_message": "" if turn["intent"] == "unknown" else text, "student_intent": turn["intent"],
                        "confusion_topic": turn["confusion_topic"], "understanding_status": "unverified"}
             response = interrupt({"type": "tutoring_reply", "message": reply, "stage": prompt["type"]})
         return response, updates
@@ -380,6 +382,7 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
     def current_hint(s: MentorState) -> dict[str, Any]:
         level = min(MAX_HINTS, s.get("hints_given", 0) + 1)
         reply = llm.hint({"level": level, "problem": s.get("problem", ""),
+            "hint_request": s.get("hint_request", {}),
             "student_code": s.get("code", ""), "diagnosis": s.get("diagnosis", {}),
             "confirmed_correction": s.get("confirmed_correction", ""),
             "student_clarifications": s.get("student_clarifications", ""),
@@ -400,6 +403,7 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
         candidate = str(s.get("hint_candidate", "") or "").strip()
         base = {
             "problem": s.get("problem", ""),
+            "hint_request": s.get("hint_request", {}),
             "student_code": s.get("code", ""),
             "student_question": s.get("question", ""),
             "confirmed_correction": s.get("confirmed_correction", ""),

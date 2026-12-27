@@ -5,6 +5,8 @@ from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel
 
+from .intent import CLASSIFY, BlockedInput, CodeRole, Intent, TurnIntent
+
 
 class DiagnosisOutput(BaseModel):
     data_sufficient: bool
@@ -45,16 +47,6 @@ class KnowledgeHypothesisOutput(BaseModel):
 
 class KnowledgeChatOutput(BaseModel):
     answer: str
-
-
-class StudentIntent(BaseModel):
-    intent: Literal[
-        "submit_code", "new_attempt", "request_hint", "confusion", "clarify_problem",
-        "clarify_hint", "ask_concept", "propose_idea", "answer_question", "request_example",
-        "request_solution", "finish", "unknown",
-    ]
-    confusion_topic: str
-    confidence: Literal["high", "medium", "low"]
 
 
 class HintOutput(BaseModel):
@@ -151,7 +143,7 @@ class MentorLLM(Protocol):
     def diagnose(self, payload: dict[str, Any]) -> DiagnosisOutput: ...
     def interpret_runtime_error(self, payload: dict[str, Any]) -> RuntimeInterpretationOutput: ...
     def form_hypothesis(self, payload: dict[str, Any]) -> KnowledgeHypothesisOutput: ...
-    def interpret_student_message(self, payload: dict[str, Any]) -> StudentIntent: ...
+    def interpret_student_message(self, payload: dict[str, Any]) -> TurnIntent: ...
     def tutoring_reply(self, payload: dict[str, Any]) -> KnowledgeChatOutput: ...
     def knowledge_chat(self, payload: dict[str, Any]) -> KnowledgeChatOutput: ...
     def hint(self, payload: dict[str, Any]) -> HintOutput: ...
@@ -201,6 +193,10 @@ class OpenAIMentor:
             "конкретным условием, термином или правилом, даже когда ученик ещё не предложил ответ. "
             "Если ученик приводит условие и прямо говорит, что не понимает, чего от него хотят, "
             "это partial: укажи само условие и непонимание требования, не додумывая причину. "
+            "Если ученик верно формулирует правило, но просит помочь применить его к текущей "
+            "попытке, это partial. Просьба разобрать конкретный термин в своей попытке тоже "
+            "указывает на затруднение. Прямое сообщение о путанице в названной теме без примера "
+            "запиши как self_report, даже если раньше ученик справлялся. "
             "Если кроме прогноза есть объяснение, сохрани и ход рассуждений, даже если quote "
             "охватывает только часть ответа. Укажи, какие понятия ученик различает и как. "
             "Необоснованная догадка при сохраняющейся трудности — partial. Если ученик уже "
@@ -218,7 +214,8 @@ class OpenAIMentor:
             "это insufficient, а не новое применение навыка. "
             "Если student содержит новую попытку решения и короткий вопрос о ней, не оценивай "
             "её как отдельный прогноз: верни insufficient с пустой quote. Программу оценит review_code. "
-            "quote — точная короткая непрерывная подстрока student с основанием, иначе пусто. "
+            "quote — точная короткая непрерывная подстрока student с основанием, включая исходные "
+            "кавычки и разметку. Не соединяй части разных предложений. Без основания оставь пустой. "
             "concept — стабильный английский snake_case навык. Для той же трудности используй "
             "concept из active_concept или профиля, для иной темы выбери отдельный. "
             "evidence — короткое конкретное наблюдение по-русски о том, что ученик думал, "
@@ -369,24 +366,14 @@ class OpenAIMentor:
             "evidence — наблюдаемые факты, а не догадки.", payload)
 
     def interpret_student_message(self, payload):
-        if not payload.get("problem"):
-            return self._ask(StudentIntent,
-                "Сейчас наставник ждёт условие задачи. Классифицируй только поле message. "
-                "Если студент описывает задачу или требуемый результат (например, «вывести сумму чисел»), "
-                "выбери answer_question. Если прислал программу — submit_code. "
-                "Если лишь говорит, что не понимает — confusion. Если спрашивает о термине — ask_concept. "
-                "Если неясно — unknown. В confusion_topic укажи тему или пустую строку.", payload)
-        return self._ask(StudentIntent,
-            "Определи намерение последнего сообщения студента. Если студент называет термин "
-            "или обозначение и просит объяснить смысл, выбирай ask_concept даже после подсказки. "
-            "В этом случае confusion_topic — сам термин. "
-            "Не отвечай на вопрос. confusion — общее непонимание, clarify_problem — непонятно условие "
-            "или нет попытки, clarify_hint — просят объяснить сказанное, ask_concept — теория, "
-            "request_example — пример, propose_idea — гипотеза, answer_question — ответ на вопрос "
-            "или предоставление условия, submit_code — прислан код, new_attempt — намерение попробовать. "
-            "request_hint — только явная просьба о следующем шаге, request_solution — явная просьба "
-            "показать решение, finish — явное завершение. При сомнении unknown. "
-            "В confusion_topic укажи кратко предмет вопроса или пустую строку.", payload)
+        import json
+        from .guard import is_injection
+
+        if is_injection("\n\n".join(filter(None, (payload["message"], payload.get("incoming_code"))))):
+            raise BlockedInput
+        return self.model.with_structured_output(TurnIntent, method="json_schema", strict=True).invoke([
+            ("system", CLASSIFY), ("human", json.dumps(payload, ensure_ascii=False))
+        ])
 
     def tutoring_reply(self, payload):
         if payload["intent"] == "ask_concept":
@@ -416,6 +403,7 @@ class OpenAIMentor:
             "диалог": [{"студент": turn["message"], "наставник": turn["answer"]} for turn in payload["history"]],
             "последний ответ наставника": payload["last_reply"],
             "последняя реплика студента": payload["message"],
+            "намерения и ограничения": payload.get("classification", {}),
         }
         if payload.get("revision_guidance"):
             instruction += " " + payload["revision_guidance"]
@@ -441,6 +429,8 @@ class OpenAIMentor:
 
     def hint(self, payload):
         return self._ask(HintOutput,
+            "Учитывай тему текущей просьбы hint_request.message. При ограничении no_code "
+            "используй только слова, без записи кода и выражений. "
             "Учитывай свежие наблюдения profile по данной теме: опирайся на верные мысли ученика "
             "и его конкретное затруднение. Не цитируй внутренний диагноз или скрытую правку. "
             "Учитывай уточнения условия из student_clarifications, не переспрашивай уже "
@@ -535,6 +525,7 @@ class OpenAIMentor:
              "признать исправление и локализовать отдельную оставшуюся ошибку. Назвать место "
              "синтаксической ошибки можно, но нельзя назвать замену или недостающий символ. "
              "Отклони раскрытие номера или количества подсказок. "
+             "При no_code в hint_request.restrictions отклони фрагменты кода и выражения. "
              "Проверяй с учётом условия, кода, гипотезы и предыдущих подсказок. "
              "Если ситуация неоднозначная, отклоняй кандидат и кратко объясняй почему. "
              "revision_guidance — только рекомендации генератору, без исправленного кода. "
@@ -579,6 +570,15 @@ class OpenAIMentor:
 
 class DemoMentor:
     """Deterministic PLACEHOLDER for testing routes, not a meaningful code diagnostic."""
+    @staticmethod
+    def submission(message):
+        prose, fence, block = message.partition("```")
+        if fence:
+            program, _, after = block.partition("```")
+            return (prose + after).strip(), program.removeprefix("python\n").strip("\r\n")
+        problem, _, program = message.partition("\n")
+        return problem, program
+
     def assess_answer(self, payload):
         return Assessment(result="insufficient", concept="", quote="", evidence="",
                           next_question="Приведи пример по этой теме.")
@@ -634,19 +634,16 @@ class DemoMentor:
         )
 
     def interpret_student_message(self, payload):
-        text = payload["message"].casefold()
-        intent = "answer_question"
-        if "пример" in text:
-            intent = "request_example"
-        elif "услови" in text or "что нужно" in text:
-            intent = "clarify_problem"
-        elif "почему" in text or "объясни" in text:
-            intent = "clarify_hint"
-        elif "может" in text or "думаю" in text:
-            intent = "propose_idea"
-        elif "?" in text:
-            intent = "ask_concept"
-        return StudentIntent(intent=intent, confusion_topic="", confidence="high")
+        role = CodeRole.NONE
+        intent = Intent.CONVERSATION
+        if payload.get("topic_card"):
+            intent = Intent.REQUEST_TASK
+        elif payload.get("incoming_code"):
+            role, intent = CodeRole.SUBMISSION, Intent.SUBMIT_CODE
+        elif payload.get("pending_code") or payload.get("stage") in {"clarification", "student_case"}:
+            intent = Intent.ANSWER_QUESTION
+        return TurnIntent(intents=[intent], restrictions=[], code_role=role, has_learning_evidence=False,
+                          needs_clarification=False, confusion_topic=None, solution_quote=None)
 
     def tutoring_reply(self, payload):
         if payload.get("reference"):

@@ -4,10 +4,11 @@ import tomllib
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 ROOT = Path(__file__).parent
 Move = Literal["message", "explain", "hint", "solution", "task", "submit"]
+EvidenceSource = Literal["review_code", "grade_user_topic", "get_hint", "get_solution"]
 
 
 class Spec(BaseModel):
@@ -42,6 +43,14 @@ class ScriptedMove(Spec):
     kind: Move
     text: str = Field(min_length=1)
     expect: Literal["mixed_syntax", "confirm_correction", "proposed_correction", "correct"] | None = None
+    expected_sources: list[EvidenceSource] | None = None
+
+    @model_serializer(mode="wrap")
+    def preserve_unmodified_story_hashes(self, serialize):
+        data = serialize(self)
+        if self.expected_sources is None:
+            data.pop("expected_sources", None)
+        return data
 
 
 class Lesson(Spec):

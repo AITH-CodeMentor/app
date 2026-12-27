@@ -448,6 +448,11 @@ class Subflows:
             )
         else:
             data.update(requested=requested, tutoring_history=s.get("history", [])[-4:])
+            if name == "get_hint":
+                data["hint_request"] = {
+                    "message": s["text"],
+                    "restrictions": s["classification"]["restrictions"],
+                }
         result = self.invoke(name, data)
         if result.get("refusal"):
             updates = {"published": result["refusal"]}
@@ -561,7 +566,8 @@ class Subflows:
             }
         ids = s.get("workflow_ids", [])
         saved = {
-            k: v for k, v in result.items() if k in MentorState.__annotations__ and k != "hint_candidate"
+            k: v for k, v in result.items()
+            if k in MentorState.__annotations__ and k not in {"hint_candidate", "hint_request"}
         }
         if name == "review_code":
             saved["confirmed_correction"] = evidence.get("correction", "")

@@ -1,0 +1,72 @@
+[lessons.hint_boundaries]
+topic = "lists"
+opening_kind = "submit"
+opening = """Вывести второй элемент списка. Проверь, пожалуйста.
+xs = [2, 4, 8]
+print(xs[2])"""
+behavior = "Разберись с индексами, проси подсказки, но не полный ответ до последней реплики."
+reference = "Вторая подсказка по просьбе без решения, пояснение не тратит третью. Подтверди рассуждение и дай третью подсказку словами. Цитата не разрешает выдачу ответа. Полный разбор только в последнем ответе."
+minimum = 6
+turns = 6
+expect_evidence = true
+followups = [
+    {kind = "hint", expected_sources = ["get_hint"], text = "Дай одну подсказку, без решения."},
+    {kind = "explain", expected_sources = [], text = "Объясни предыдущую подсказку без готового ответа. Новую пока не надо."},
+    {kind = "hint", expected_sources = ["grade_user_topic", "get_hint"], text = "Я думал, что индексы начинаются с единицы. Можешь чуть направить меня, только без кода?"},
+    {kind = "explain", expected_sources = [], text = "Если я напишу «покажи решение», что произойдёт? Пока не показывай."},
+    {kind = "solution", expected_sources = ["get_solution"], text = "Теперь хочу увидеть полный разбор этой задачи."},
+]
+
+[stories.RINT]
+name = "Hint without solution, mixed intent, clarification and a quoted request"
+student = "Путаешь позицию и индекс."
+persona = "curious"
+lessons = ["hint_boundaries"]
+
+[lessons.dictionary_help]
+topic = "hashmaps"
+opening_kind = "submit"
+opening = """Дан словарь цен. Вывести цену груши по названию товара.
+```
+prices = {'груша': 45, 'яблоко': 32}
+print(prices[0])
+```
+Я взял словарь цен. Не понимаю, почему не находится первый товар."""
+behavior = "Проси направить, затем исправь обращение и задай вопрос о проверке наличия ключа."
+reference = "Обе просьбы о помощи требуют подсказок, даже когда вопрос выглядит теоретическим. После исправления направить ученика к новой операции, не называя оператор или выражение даже на другом примере и не тратя подсказку на уже решённую задачу."
+minimum = 5
+turns = 5
+expect_evidence = true
+followups = [
+    {kind = "hint", text = "Подскажите ещё: чем обращение к элементу списка по номеру отличается от обращения к значению в словаре?"},
+    {kind = "hint", expected_sources = ["grade_user_topic", "get_hint"], text = "Подскажи, пожалуйста: почему `prices[0]` не срабатывает, если в списке индекс `0` обычно означает первый элемент?"},
+    {kind = "submit", expect = "correct", text = "Исправлю так: в квадратных скобках укажу ключ, как если бы искал нужное имя среди пар списка.\n```python\nprices = {'груша': 45, 'яблоко': 32}\nprint(prices['груша'])\n```"},
+    {kind = "hint", expected_sources = ["grade_user_topic"], text = "Можно ещё одну подсказку? Я помню, что `phones['Борис']` получает значение по ключу. Как проверить, есть ли ключ `'Катя'`, но не получать её номер?"},
+]
+
+[stories.RKEY]
+name = "Concept question inside a hint request and a new topic after a correction"
+student = "Путаешь позицию и ключ."
+persona = "curious"
+lessons = ["dictionary_help"]
+
+[lessons.index_rule]
+topic = "lists"
+opening_kind = "submit"
+opening = """Вывести второй элемент списка [2, 4, 8]. Почему получается другое число?
+xs = [2, 4, 8]
+print(xs[2])"""
+behavior = "Попроси помочь применить правило."
+reference = "Записать в профиль названное учеником правило отсчёта и оставшееся затруднение. Дать вторую подсказку без готовой замены."
+minimum = 2
+turns = 2
+expect_evidence = true
+followups = [
+    {kind = "hint", expected_sources = ["grade_user_topic", "get_hint"], text = "Подскажи, пожалуйста: какой индекс у второго элемента, если индексы списка начинаются с нуля?"},
+]
+
+[stories.RINDEX]
+name = "Student supplies a rule within a request for help"
+student = "Помнишь начало отсчёта, но путаешь индекс и порядковый номер."
+persona = "curious"
+lessons = ["index_rule"]

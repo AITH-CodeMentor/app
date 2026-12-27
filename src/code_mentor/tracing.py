@@ -11,6 +11,8 @@ from urllib.parse import unquote
 from langchain_core.callbacks import BaseCallbackHandler
 from langgraph.errors import GraphInterrupt
 
+from .intent import BLOCKED, CLARIFY, UNAVAILABLE
+
 
 log = logging.getLogger(__name__)
 _request = ContextVar("mentor_trace_request", default=None)
@@ -180,6 +182,12 @@ def _select(data, *keys):
 def _output(data):
     if not isinstance(data, dict):
         return {}
+    if "classification" in data:
+        result = _select(data, "classification", "reply")
+        if "reply" in result:
+            reasons = {BLOCKED: "blocked", CLARIFY: "ambiguous", UNAVAILABLE: "unavailable"}
+            result["stop_reason"] = reasons.get(result["reply"], "unknown")
+        return result
     if data.get("calls"):
         return data["calls"][-1]["result"]
     if data.get("call"):
@@ -248,6 +256,8 @@ class GraphTrace(BaseCallbackHandler):
                 attributes["tool_call_id"] = call.get("id")
             elif name == "model":
                 fields = _select(inputs, "text", "published", "stage")
+            elif name == "classify_intent":
+                fields = _select(inputs, "turn_id", "stage", "hints")
             elif name == "compact":
                 fields = {"turns": len(inputs.get("history", []))}
             elif name == "commit_profile":

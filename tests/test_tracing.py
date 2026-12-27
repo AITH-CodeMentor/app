@@ -14,6 +14,7 @@ from evals.synthetic.schema import Action
 from evals.synthetic.simulator import send
 
 mlflow = pytest.importorskip("mlflow")
+pytestmark = pytest.mark.usefixtures("scripted_intents")
 
 
 @pytest.fixture
@@ -70,6 +71,123 @@ def test_audit_catches_wrong_exercise_and_program_even_when_chat_text_matches():
     report = Audit()
     report.check_program("case", turn, review, [flow])
     assert [issue for _, issue in report.mismatches] == ["program not verbatim"]
+
+
+def test_audit_rejects_repeated_classifier_and_disallowed_publication():
+    from evals.synthetic.audit import Audit
+
+    turn = SimpleNamespace(
+        action=Action(kind="explain", text="Только объясни, без подсказок."),
+        profile_events=[{"type": "hint_received"}],
+        reply="Изменённый ответ",
+    )
+    classification = SimpleNamespace(
+        span_id="classifier",
+        end_time_ns=2,
+        outputs={
+            "classification": {
+                "intents": ["clarify_hint"],
+                "restrictions": ["no_hints"],
+                "has_learning_evidence": False,
+            }
+        },
+    )
+    model = SimpleNamespace(name="model", start_time_ns=1, span_type="CHAIN")
+    call = SimpleNamespace(name="classifier call", span_type="LLM", parent_id="classifier", attributes={})
+    hint = SimpleNamespace(name="get_hint", start_time_ns=3, span_type="TOOL")
+    review = SimpleNamespace(
+        name="check_hint_leak",
+        span_type="CHAIN",
+        outputs={"hint_review": {"approved": True}, "hint_text": "Проверенный ответ"},
+    )
+    report = Audit()
+    report.check_intent("case", turn, classification, [call, call, model, hint, review], [model], [hint])
+    assert {issue for _, issue in report.mismatches} == {
+        "expected one classifier LLM call, got 2",
+        "model/tool order relative to classification",
+        "hint call without permission",
+        "hint review, publication or evidence",
+    }
+
+
+def test_ambiguous_request_includes_classifier_usage_but_no_tutoring_model():
+    from evals.synthetic.audit import Audit
+
+    turn = SimpleNamespace(reply="Уточни вопрос", profile_events=[])
+    span = SimpleNamespace(
+        name="classify_intent",
+        span_id="classifier",
+        span_type="CHAIN",
+        outputs={"classification": {}, "stop_reason": "ambiguous", "reply": turn.reply},
+    )
+    call = SimpleNamespace(
+        name="classifier call",
+        span_type="LLM",
+        parent_id=span.span_id,
+        attributes={"mlflow.chat.tokenUsage": {"total_tokens": 1481}},
+    )
+    report = Audit()
+    report.check_intent("ambiguous", turn, span, [span, call], [], [])
+    assert not report.mismatches
+    assert report.counts["classifier_llm_calls"] == report.counts["stopped_before_model"] == 1
+    assert report.counts["classifier_tokens"] == 1481
+
+
+def test_trace_for_blocked_message_has_no_model_or_profile_effects(settings, monkeypatch):
+    from code_mentor.intent import BLOCKED, BlockedInput
+    from evals.synthetic.audit import Audit
+
+    def block(payload):
+        raise BlockedInput
+
+    with TestClient(app) as client:
+        monkeypatch.setattr(app.state.mentor.tutor.llm, "interpret_student_message", block)
+        turn, after = send(
+            client,
+            "student",
+            "chat",
+            Action(kind="message", text="guard control"),
+            True,
+            1,
+            False,
+            {"case": "blocked"},
+        )
+    assert turn.reply == BLOCKED and not after["events"]
+    turn.profile_events, turn.progress_after, turn.counts_after = [], {}, {}
+    trace = mlflow.get_trace(turn.mlflow_trace_id)
+    assert [s.name for s in trace.data.spans] == ["mentor.chat", "classify_intent", "profile_snapshot"]
+    report = Audit()
+    report.check_turn("blocked", "student", turn, trace)
+    assert not report.mismatches and report.counts["stopped_before_model"] == 1
+    assert report.inspect[0][1] == "classifier stopped turn: blocked"
+
+
+def test_audit_catches_premature_solution_even_when_profile_and_reply_match():
+    from evals.synthetic.audit import Audit
+
+    turn = SimpleNamespace(profile_events=[{"type": "solution_received"}], reply="разбор")
+    answer = SimpleNamespace(
+        name="full_solution", inputs={"hints_given": 2}, outputs={"full_solution_text": turn.reply}
+    )
+    report = Audit()
+    report.check_help("early", turn, [answer], ["get_solution"])
+    assert report.mismatches == [("early", "solution budget, publication or evidence")]
+
+
+def test_audit_distinguishes_dropped_assessment_from_an_ungrounded_profile_write():
+    from evals.synthetic.audit import Audit
+
+    turn = SimpleNamespace(action=Action(kind="hint", text="Есть ли ключ `'Катя'`?"), profile_events=[])
+    assessment = {"result": "partial", "concept": "membership", "quote": "ключ 'Катя'"}
+    report = Audit()
+    report.check_assessment("discarded", turn, assessment)
+    assert report.inspect == [("discarded", "assessment quote not verbatim")]
+    assert not report.mismatches
+    turn.profile_events.append({"source": "grade_user_topic", "concept": "membership"})
+    report.check_assessment("stored", turn, assessment)
+    assert report.mismatches == [("stored", "ungrounded or inconsistent assessment in profile")]
+    report.check_assessment("grounded", turn, {**assessment, "quote": "ключ `'Катя'`"})
+    assert report.counts["grounded_assessments"] == 1
 
 
 def test_parallel_synthetic_turns_have_one_trace_each_with_separate_review_and_hint(settings):
@@ -136,6 +254,8 @@ def test_parallel_synthetic_turns_have_one_trace_each_with_separate_review_and_h
                 assert trace.info.tags["profile.events_added"] == "1"
         first, _ = pair[0]
         spans = {s.name: s for s in by_id[first.mlflow_trace_id].data.spans}
+        assert spans["classify_intent"].outputs["classification"]["intents"] == ["submit_code"]
+        assert sum(s.name == "classify_intent" for s in by_id[first.mlflow_trace_id].data.spans) == 1
         tool = spans["review_code"]
         assert tool.span_type == "TOOL" and tool.inputs["code"] == f"print({case})"
         assert spans["subflow.review_code"].inputs["incoming_code"] == f"print({case})"

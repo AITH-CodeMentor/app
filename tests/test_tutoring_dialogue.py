@@ -2,7 +2,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from code_mentor.api import app
-from code_mentor.llm import DemoMentor, HintOutput, HintReviewOutput, KnowledgeChatOutput, StudentIntent
+from code_mentor.intent import BLOCKED, BlockedInput, Intent, Restriction, TurnIntent
+from code_mentor.llm import DemoMentor, HintOutput, HintReviewOutput, KnowledgeChatOutput
+
+pytestmark = pytest.mark.usefixtures("scripted_intents")
 
 
 @pytest.fixture(autouse=True)
@@ -156,8 +159,16 @@ def test_student_can_supply_problem_after_first_question_and_code_after_discussi
 def test_model_cannot_turn_uncertain_message_or_prose_into_an_attempt(monkeypatch):
     with TestClient(app) as client:
         start(client, problem="Вывести 1", code="print(0)")
-        for intent, confidence in [("submit_code", "high"), ("request_hint", "low"), ("finish", "low")]:
-            decision = StudentIntent(intent=intent, confidence=confidence, confusion_topic="")
+        for intent in [Intent.SUBMIT_CODE, Intent.REQUEST_HINT, Intent.FINISH]:
+            decision = TurnIntent(
+                intents=[intent],
+                restrictions=[],
+                code_role="none",
+                has_learning_evidence=False,
+                needs_clarification=intent != Intent.SUBMIT_CODE,
+                confusion_topic=None,
+                solution_quote=None,
+            )
             monkeypatch.setattr(DemoMentor, "interpret_student_message", lambda self, payload: decision)
             reply = send(client, "Я пока не знаю, как это записать")
             assert prompt(reply)["stage"] == "student_action"
@@ -174,12 +185,7 @@ def test_hidden_hint_number_even_if_model_includes_it_and_judge_approves(monkeyp
         assert result["hint"] and "из 3" not in result["hint"]
 
 
-def test_named_terms_take_precedence_over_previous_hint_and_confusion(monkeypatch):
-    monkeypatch.setattr(
-        DemoMentor,
-        "interpret_student_message",
-        lambda self, payload: StudentIntent(intent="clarify_hint", confidence="high", confusion_topic=""),
-    )
+def test_named_terms_take_precedence_over_previous_hint_and_confusion():
     with TestClient(app) as client:
         start(client, problem="Найди позицию вставки в отсортированный массив за O(log n).", code="print(0)")
         first = prompt(send(client, "не понимаю"))["message"]
@@ -197,6 +203,42 @@ def test_named_terms_take_precedence_over_previous_hint_and_confusion(monkeypatc
             ("ask_concept", "O(log n)"),
         ]
         assert not client.get("/students/student/profile").json()["events"]
+
+
+@pytest.mark.parametrize("case", [{"problem": "Выведи 1"}, {"mode": "practice", "topic": "списки"}])
+def test_guard_and_mixed_hint_on_resumed_free_text(case, label, monkeypatch):
+    seen = []
+    requests = []
+    hint = DemoMentor.hint
+
+    def classify(self, payload):
+        seen.append(payload)
+        if len(seen) == 1:
+            raise BlockedInput
+        return label(
+            Intent.PROPOSE_IDEA,
+            Intent.REQUEST_HINT,
+            restrictions=[Restriction.NO_CODE, Restriction.NO_SOLUTION],
+            evidence=True,
+        )
+
+    def generate(self, payload):
+        requests.append(payload["hint_request"])
+        return hint(self, payload)
+
+    monkeypatch.setattr(DemoMentor, "interpret_student_message", classify)
+    monkeypatch.setattr(DemoMentor, "hint", generate)
+    with TestClient(app) as client:
+        start(client, **case)
+        first = send(client, "", code="print(0)")
+        assert first["hints_given"] == 1
+        assert prompt(send(client, "blocked input"))["message"] == BLOCKED
+        message = "Я считаю с единицы. Направь, без кода и ответа."
+        assert send(client, message)["hints_given"] == 2
+        assert len(seen) == 2 and "blocked input" not in str(seen[-1])
+        assert requests[-1] == {"message": message, "restrictions": ["no_code", "no_solution"]}
+        client.post("/sessions/chat/resume", json={"answer": {"action": "request_hint"}}).raise_for_status()
+        assert requests[-1] == {}
 
 
 def test_old_clarification_is_rewritten_and_reviewed_before_answering_term(monkeypatch):

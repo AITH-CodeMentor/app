@@ -1,3 +1,6 @@
+import json
+from unittest.mock import Mock
+
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage, ToolMessage
@@ -5,6 +8,7 @@ from langchain_core.runnables import RunnableLambda
 
 from code_mentor.agent import Disclosure
 from code_mentor.api import app
+from code_mentor.intent import CodeRole, Intent, Restriction
 from code_mentor.llm import (
     AppliedSkill,
     Assessment,
@@ -17,6 +21,8 @@ from code_mentor.llm import (
 from code_mentor.profile import StudentProfileStore
 from code_mentor.rules import safe_fallback
 from code_mentor.service import MentorService
+
+pytestmark = pytest.mark.usefixtures("scripted_intents")
 
 
 @pytest.fixture(autouse=True)
@@ -207,6 +213,9 @@ def test_compaction_preserves_task_and_hint_budget():
 
 
 class ScriptedModel:
+    def interpret_student_message(self, payload):
+        return DemoMentor().interpret_student_message(payload)
+
     def __init__(self, *steps):
         self.steps = iter(steps)
         self.inputs = []
@@ -230,12 +239,35 @@ def tool_call(name, **args):
     return AIMessage("", tool_calls=[{"id": name, "name": name, "args": args}])
 
 
-def test_raw_chat_distinguishes_a_quoted_example_from_a_submission_and_keeps_history():
+def test_hint_on_new_topic_cannot_give_away_the_operator_in_an_example(scripted_intents, label):
+    question = "Подскажи, как проверить наличие ключа без получения значения?"
+    scripted_intents[question] = label(Intent.REQUEST_HINT, Intent.ASK_CONCEPT)
+    leaked = "Например, `'Лена' in ages` вернёт True."
+    safe = "Что должна вернуть проверка, если такого ключа нет?"
+    judge = Mock(side_effect=[Disclosure(reveals_solution_or_next_step=value) for value in (True, False)])
+    model = ScriptedModel(AIMessage(leaked), AIMessage(safe))
+    model.judge_model = Mock()
+    model.judge_model.with_structured_output.return_value.invoke = judge
+    with TestClient(app) as c:
+        tutor = app.state.mentor.tutor
+        tutor.llm = model
+        result = start(c, text=question)
+        assert answer(result) == safe and result["hints_given"] == 0
+        assert tutor.state("chat")["history"] == [{"student": question, "mentor": safe}]
+        assert not c.get("/students/me/profile").json()["events"]
+    checks = [json.loads(call.args[0][-1][1]) for call in judge.call_args_list]
+    assert [check["answer"] for check in checks] == [leaked, safe]
+    assert all(check["request_hint"] and check["question"] == question for check in checks)
+
+
+def test_raw_chat_distinguishes_a_quoted_example_from_a_submission_and_keeps_history(scripted_intents, label):
     with TestClient(app) as c:
         tutor = app.state.mentor.tutor
         code = "for i in range(3):\nprint(i)"
         question = f"Что означает range в примере?\n```python\n{code}\n```"
         message = f"  Вывести 0, 1, 2.\n{code}\nПочему ошибка?\n"
+        scripted_intents[question] = label(Intent.ASK_CONCEPT, role=CodeRole.EXAMPLE, topic="range")
+        scripted_intents[message] = label(Intent.SUBMIT_CODE, role=CodeRole.SUBMISSION)
         tutor.llm = ScriptedModel(
             AIMessage("Это последовательность чисел."),
             tool_call("review_code", problem="Вывести 0, 1, 2.", code=code),
@@ -428,8 +460,45 @@ def test_student_refusal_overrides_model_request_for_first_hint():
         tutor.llm = ScriptedModel(tool_call("review_code", problem=""), tool_call("get_hint"))
         response = start(c, problem="Вывести 1", code="print(0)", question="Проверь, но не подсказывай.")
         assert response["hints_given"] == 0
+        assert "get_hint" not in tutor.llm.offered[-1]
         assert not tutor.state("chat")["calls"][0]["result"]["first_hint_available"]
         assert [e["type"] for e in c.get("/students/me/profile").json()["events"]] == ["suspected_gap"]
+
+
+def test_mixed_evidence_and_help_share_one_classification(label):
+    with TestClient(app) as c:
+        start(c, problem="Вывести второй элемент", code="print(xs[2])")
+        tutor = app.state.mentor.tutor
+        tutor.llm = ScriptedModel(
+            tool_call("grade_user_topic", topic="индексы"),
+            tool_call("get_hint"),
+            tool_call("get_solution"),
+        )
+        decision = label(
+            Intent.PROPOSE_IDEA, Intent.REQUEST_HINT, restrictions=[Restriction.NO_SOLUTION], evidence=True
+        )
+        tutor.llm.interpret_student_message = Mock(side_effect=[decision, label(Intent.CONFUSION)])
+        text = "Мне кажется, первый индекс равен единице. Направь меня, не решая за меня."
+        tutor.flows.llm.assess_answer = Mock(
+            return_value=Assessment(
+                result="misconception",
+                concept="indices",
+                quote="первый индекс равен единице",
+                evidence="Считает индексы с единицы",
+                next_question="С какого индекса начинаем?",
+            )
+        )
+        result = send(c, text, turn_id="mixed")
+        assert result["hints_given"] == 2 and send(c, text, turn_id="mixed") == result
+        tutor.llm.interpret_student_message.assert_called_once()
+        assert [e["type"] for e in app.state.mentor.profile("me")["events"]][-2:] == [
+            "reported_misconception",
+            "hint_received",
+        ]
+        assert all("get_hint" in tools and "get_solution" not in tools for tools in tutor.llm.offered)
+        assert send(c, "не понимаю")["hints_given"] == 2
+        assert not tutor.state("chat")["calls"]
+        assert not {"get_hint", "get_solution"}.intersection(tutor.llm.offered[-1])
 
 
 def test_review_does_not_get_regraded_as_prose_and_old_solution_request_expires():
@@ -688,7 +757,9 @@ def test_fixing_one_skill_while_breaking_another_updates_both_across_chats(tmp_p
     assert service.profile("me") == after
 
 
-def test_revision_keeps_the_students_variant_separate_from_the_original_goal(tmp_path):
+def test_revision_keeps_the_students_variant_separate_from_the_original_goal(
+    tmp_path, scripted_intents, label
+):
     task = "Вывести сумму от 1 до 5 включительно."
     variant = "А если расширить границу до 6, почему теперь ответ 5?"
     followup = "Остаётся 6. Исправляю на накопление."
@@ -719,9 +790,11 @@ def test_revision_keeps_the_students_variant_separate_from_the_original_goal(tmp
 
     service = MentorService(VariantMentor(), StudentProfileStore(tmp_path / "profile.db"))
     service.start("chat", "me", "chat", problem=task, code=program.replace("1, 7", "1, 6"))
-    service.resume("chat", {"action": "message", "text": f"{variant}\n```python\n{program}\n```"})
     fixed = program.replace("=+", "+=")
-    reply = service.resume("chat", {"action": "message", "text": f"{followup}\n```python\n{fixed}\n```"})
+    for text, code in ((variant, program), (followup, fixed)):
+        message = f"{text}\n```python\n{code}\n```"
+        scripted_intents[message] = label(Intent.SUBMIT_CODE, role=CodeRole.SUBMISSION)
+        reply = service.resume("chat", {"action": "message", "text": message})
     assert "верное" in answer(reply) and not reply["hints_given"]
     assert service.profile("me")["learning_progress"]["assignment"]["type"] == "corrected_attempt"
 
@@ -1088,9 +1161,12 @@ def test_retry_interrupted_hint_after_restart_does_not_spend_twice(monkeypatch):
         assert tutor.state("chat")["lesson"]["hints_given"] == 1
         assert len(c.get("/students/me/profile").json()["events"]) == 2
     with TestClient(app) as c:
+        classify = Mock(side_effect=AssertionError("checkpointed turn classified again"))
+        monkeypatch.setattr(app.state.mentor.tutor.llm, "interpret_student_message", classify)
         result = c.post("/sessions/chat/resume", json={"answer": prompt})
         result.raise_for_status()
         assert result.json()["hints_given"] == 2
+        classify.assert_not_called()
         assert c.post("/sessions/chat/resume", json={"answer": prompt}).json() == result.json()
         events = c.get("/students/me/profile").json()["events"]
         assert [e["type"] for e in events] == ["suspected_gap", "hint_received", "hint_received"]

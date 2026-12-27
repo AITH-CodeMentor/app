@@ -38,6 +38,7 @@ class MentorState(TypedDict, total=False):
     knowledge_hypothesis: dict[str, Any]
     hypothesis_version: str
     hints_given: int
+    hint_request: dict[str, Any]
     hint_level: int
     hint_candidate: str
     hint_text: str

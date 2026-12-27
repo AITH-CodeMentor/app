@@ -15,7 +15,9 @@ from evals.synthetic.contrast import Contrast, Match, compare
 from evals.synthetic.reports import report, scorecard, write_json
 from evals.synthetic.runtime import structured
 from evals.synthetic.schema import ROOT, Action, Reflection, Trace, catalog, load_config
-from evals.synthetic.simulator import checks, memory, probe_matches, simulate
+from evals.synthetic.simulator import check_scripted_move, checks, memory, probe_matches, simulate
+
+pytestmark = pytest.mark.usefixtures("scripted_intents")
 
 
 class Script:
@@ -137,10 +139,24 @@ def test_probe_accepts_sentence_stop_but_not_explanations_or_other_literals():
     assert not probe_matches("4.", "4") and not probe_matches("4", "3")
 
 
+def test_mixed_hint_regression_requires_evidence_before_help_even_if_hint_count_progressed():
+    controls = catalog(load_config(), ROOT / "intent_controls.toml")
+    move = controls["RINDEX"].lessons[0].followup(1)
+    hint = {"source": "get_hint", "type": "hint_received"}
+    evidence = {"source": "grade_user_topic", "type": "partial_understanding"}
+    turn = SimpleNamespace(
+        number=2, hints=2, action=action("hint", move.text), profile_events=[hint], progress_after={}
+    )
+    assert check_scripted_move(move, turn, None)
+    turn.profile_events = [hint, evidence]
+    assert check_scripted_move(move, turn, None)
+    turn.profile_events = [evidence, hint]
+    assert not check_scripted_move(move, turn, None)
+
+
 def test_real_chat_http_contract_with_actor_and_private_memory(api):
     student = Script(
-        action("hint", "А как тут лучше сравнить со списком?"),
-        action("hint", "Дай подсказку"),
+        action("hint", "Дай подсказку, без решения."),
         action("explain", "объясни эту подсказку"),
         action("finish"),
         reflection("30"),
@@ -271,6 +287,23 @@ def test_api_error_preserves_partial_trace_and_cleans_up():
     assert calls[-1].url.path == "/sessions/" + trace.turns()[0].session
     with pytest.raises(ValueError, match="Incomplete"):
         judge.evaluate(trace, Script())
+
+
+def test_interrupted_student_does_not_restart_the_lesson_or_retry_status_errors(api):
+    openai = pytest.importorskip("openai")
+    request = httpx.Request("POST", "https://example.test")
+
+    def interrupt(_):
+        raise openai.APIError("stream interrupted", request, body=None)
+
+    def limit(_):
+        raise openai.APIStatusError("limit", response=httpx.Response(429, request=request), body=None)
+
+    actor = Script(interrupt, action("hint", "Дай подсказку"), limit)
+    trace = simulate(api, actor, scenario("S04"))
+    assert trace.error.startswith("actor: APIStatusError")
+    assert len(actor.calls) == 3 and actor.calls[0] == actor.calls[1]
+    assert [turn.hints for turn in trace.turns()] == [1, 2]
 
 
 def turn_rating(data):
@@ -684,7 +717,7 @@ def test_required_moves_keep_the_actor_on_the_hint_ladder_without_faking_an_http
         action("hint", "Ещё одну подсказку"),
         action("explain", "Объясни эту подсказку проще"),
         action("hint", "Дай ещё подсказку"),
-        action("solution", "Полное решение: начни с первого элемента списка, затем сравнивай с остальными."),
+        action("message", "Я попробую ещё раз."),
         action("solution", "Покажи полное решение"),
         reflection(),
     )
@@ -694,7 +727,7 @@ def test_required_moves_keep_the_actor_on_the_hint_ladder_without_faking_an_http
     assert all("MOCK" not in turn.reply for turn in trace.turns()[:-1])
     assert "MOCK" in trace.turns()[-1].reply
     assert "Ещё одну подсказку" not in str(memory(trace))
-    assert "начни с первого" not in str(memory(trace))
+    assert "Я попробую ещё раз." not in str(memory(trace))
 
 
 def test_calibration_keeps_reference_labels_blind(tmp_path):

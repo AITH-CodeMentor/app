@@ -81,7 +81,7 @@ def test_search_fetches_only_matching_public_tasks_and_keeps_math(monkeypatch):
     assert "secret" not in result.problem and "<code>" not in result.problem
 
 
-def test_chat_ranking_cannot_choose_previous_or_invented_task(monkeypatch, tmp_path):
+def test_chat_ranking_cannot_choose_previous_or_invented_task(monkeypatch, tmp_path, scripted_intents):
     from code_mentor.llm import DemoMentor, Ranking
     from code_mentor.profile import StudentProfileStore
     from code_mentor.service import MentorService

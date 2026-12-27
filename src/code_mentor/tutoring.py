@@ -2,20 +2,17 @@
 
 from __future__ import annotations
 
-import ast
 import keyword
 import re
 from typing import Callable
 
-from .llm import MentorLLM, StudentIntent
+from .intent import CodeRole, Intent, classify, permits_hint
+from .llm import MentorLLM
 from .rules import MAX_HINTS, MAX_CODE_LENGTH, MAX_PROBLEM_LENGTH
 from .state import MentorState
 
 
 HINT_COUNTER = re.compile(r"(?:подсказка|уровень подсказки)\s*№?\s*\d|\d\s*из\s*\d\s*подсказ", re.I)
-DEFINITION = re.compile(r"\bчто (?:такое|значит|означает|называется)\s+(.+)", re.I)
-TERM_FIRST = re.compile(r"(.+?)\s*[-–—,:]\s*(?:это что|что это(?: такое)?|что (?:значит|означает))$", re.I)
-BIG_O = re.compile(r"\b[OО]\s*\([^()\n]{1,60}\)", re.I)
 CONCEPT_REFERENCES = {
     "время выполнения": (
         "Время выполнения — это время от начала до конца работы программы. "
@@ -56,25 +53,9 @@ CONCEPT_REFERENCES = {
 }
 
 
-def _definition_topic(message: str) -> str:
-    text = " ".join(message.split()).strip(" .!?…")
-    if BIG_O.fullmatch(text):
-        return text
-    match = DEFINITION.search(text) or TERM_FIRST.fullmatch(text)
-    if not match:
-        return ""
-    topic = match[1].strip(' «»"`')
-    notation = BIG_O.search(topic)
-    if notation:
-        return notation[0]
-    if len(topic) > 120 or topic.casefold() in {"это", "твой ответ", "твоя подсказка"}:
-        return ""
-    return topic
-
-
 def _concept_reference(topic: str) -> str:
     key = topic.casefold().strip().removesuffix(" в python")
-    if re.fullmatch(r"[oо]\s*\(\s*log\s*n\s*\)", key):
+    if "".join(key.split()).replace("о", "o") == "o(logn)":
         key = "O(log n)"
     return CONCEPT_REFERENCES.get(key, "")
 
@@ -150,67 +131,6 @@ def reviewed_text(
     return "", checks, reason
 
 
-def _intent(llm: MentorLLM, context: dict) -> StudentIntent:
-    topic = _definition_topic(context["message"])
-    if topic:
-        return StudentIntent(intent="ask_concept", confidence="high", confusion_topic=topic)
-    text = " ".join(context["message"].casefold().replace("ё", "е").split()).strip(" .!?…")
-    phrases = {
-        "confusion": {"не понимаю", "я не понимаю", "не понял", "не поняла", "непонятно", "не ясно"},
-        "request_hint": {
-            "подсказка",
-            "дай подсказку",
-            "еще подсказку",
-            "нужна подсказка",
-            "hint",
-            "дай еще подсказку",
-            "дай следующую подсказку",
-            "еще одну подсказку",
-        },
-        "request_solution": {
-            "покажи разбор",
-            "покажи решение",
-            "дай решение",
-            "покажи полное решение",
-            "полный разбор",
-            "покажи полный разбор",
-            "полное решение",
-        },
-        "finish": {
-            "стоп",
-            "закончить",
-            "завершить",
-            "завершить разбор",
-            "закончить разбор",
-            "finish",
-            "stop",
-        },
-        "new_attempt": {"новая попытка", "попробую еще раз", "new attempt"},
-    }
-    for intent, variants in phrases.items():
-        if text in variants:
-            return StudentIntent(intent=intent, confidence="high", confusion_topic="")
-    if "услови" in text and ("не поним" in text or "непонят" in text or "не понял" in text):
-        return StudentIntent(intent="clarify_problem", confidence="high", confusion_topic="условие")
-    if re.fullmatch(r"(?:я )?(?:все равно |все еще |совсем )?не (?:понимаю|понял[аи]?)", text):
-        return StudentIntent(intent="confusion", confidence="high", confusion_topic="")
-    try:
-        result = llm.interpret_student_message(context)
-        if result.confidence != "low":
-            return result
-    except Exception:
-        pass
-    return StudentIntent(intent="unknown", confidence="low", confusion_topic="")
-
-
-def _looks_like_python(text: str) -> bool:
-    try:
-        body = ast.parse(text).body
-    except (SyntaxError, ValueError, RecursionError):
-        return bool(re.match(r"^(?:def |class |for |if |while |print\(|import |\w+\s*=)", text))
-    return any(not isinstance(node, ast.Expr) or isinstance(node.value, ast.Call) for node in body)
-
-
 def _fallback_reply(context: dict) -> str:
     if context.get("intent") == "ask_concept":
         if context["reference"] and not _repeated_answer(context["reference"], context):
@@ -243,8 +163,6 @@ def _fallback_reply(context: dict) -> str:
 
 def _explain(llm: MentorLLM, context: dict) -> dict[str, str]:
     fallback = _fallback_reply(context)
-    if context["intent"] == "unknown":
-        return {"answer": fallback, "fallback_reason": "intent_unknown"}
     if context["intent"] == "confusion" or (
         context["intent"] == "clarify_problem" and not context["problem"]
     ):
@@ -277,32 +195,44 @@ def resolve_message(
         "previous_hints": [e["hint"] for e in state.get("events", []) if e.get("kind") == "hint"][-3:],
         "actions": prompt.get("actions", []),
     }
-    decision = _intent(llm, context)
-    intent = decision.intent
-    turn = {"message": message, "intent": intent, "confusion_topic": decision.confusion_topic[:120]}
+    decision, reply = classify(llm, context)
+    if reply:
+        return None, {"message": message, "intent": "unknown", "confusion_topic": "", "answer": reply}
+    intents = decision.intents
+    discussion = (Intent.ASK_CONCEPT, Intent.CLARIFY_PROBLEM, Intent.CLARIFY_HINT)
+    intent = next((item for item in discussion if item in intents), intents[0]).value
+    turn = {"message": message, "intent": intent, "confusion_topic": (decision.confusion_topic or "")[:120]}
     if intent == "ask_concept":
         context["reference"] = _concept_reference(turn["confusion_topic"])
-    if intent == "submit_code" and len(message) <= MAX_CODE_LENGTH and _looks_like_python(message):
-        return {"action": "new_attempt", "code": message}, turn
+    if (
+        Intent.SUBMIT_CODE in intents and decision.code_role == CodeRole.SUBMISSION
+        and len(message) <= MAX_CODE_LENGTH
+    ):
+        return {"action": "new_attempt", "code": message}, {**turn, "intent": "submit_code"}
     if stage == "student_action":
-        if intent == "finish" and decision.confidence == "high":
-            return {"action": "finish"}, turn
-        if intent == "new_attempt" and decision.confidence == "high":
-            return {"action": "new_attempt"}, turn
-        if intent in {"request_hint", "request_solution"} and decision.confidence == "high":
-            if state.get("hints_given", 0) < MAX_HINTS:
-                return {"action": "request_hint"}, turn
-            if intent == "request_solution" and re.search(
-                r"\b(?:решени[ея]|разбор|solution)\b", message, re.I
-            ):
-                return {"action": "request_hint"}, turn
+        if Intent.FINISH in intents:
+            return {"action": "finish"}, {**turn, "intent": "finish"}
+        if Intent.NEW_ATTEMPT in intents:
+            return {"action": "new_attempt"}, {**turn, "intent": "new_attempt"}
+        if Intent.REQUEST_HINT in intents or Intent.REQUEST_SOLUTION in intents:
+            solution = Intent.REQUEST_SOLUTION in intents
+            exhausted = state.get("hints_given", 0) >= MAX_HINTS
+            if (exhausted and solution) or (not exhausted and permits_hint(decision.restrictions)):
+                choice = {"action": "request_hint"}
+                if not exhausted:
+                    choice["hint_request"] = {
+                        "message": message,
+                        "restrictions": [r.value for r in decision.restrictions],
+                    }
+                return choice, {**turn, "intent": "request_solution" if solution else "request_hint"}
             return None, {
                 **turn,
                 "answer": "Можем подробнее обсудить мой ответ или перейти к полному разбору. Что тебе сейчас полезнее?",
             }
-    if intent == "answer_question" and stage in {"student_case", "clarification"}:
+    if Intent.ANSWER_QUESTION in intents and stage in {"student_case", "clarification"}:
         if not problem and len(message) <= MAX_PROBLEM_LENGTH:
             return {"problem": message}, turn
         if stage == "clarification" and code and problem:
             return {"extra_context": message}, turn
+    context["classification"] = decision.model_dump(mode="json", exclude={"solution_quote"})
     return None, {**turn, **_explain(llm, {**context, **turn})}
