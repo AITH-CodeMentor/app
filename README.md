@@ -44,7 +44,7 @@ flowchart LR
 
 Для чатов, созданных до перехода на подграфы, начните новый чат с новым `session_id`. Прямые режимы `own` и `practice` используют граф из `docs/Student_Code_Review_original.pdf`, стр. 1. Его рёбра приведены в `docs/edges.csv`, соответствие узлов файлам — в `docs/SCHEME_MAPPING.md`. Свободный текст в `student_input`, `clarify_student`, `student_actions` и `new_attempt` разбирает тот же классификатор. Для готовых структурированных действий классификация текста не требуется.
 
-[Классификация намерений: замер и трассы MLflow](docs/INTENT_EVAL.md) · [Проверка памяти](docs/PROFILE_EVAL.md) · [Сравнение чата с шестью подграфами](docs/SUBGRAPH_EVAL.md).
+[Итоговая проверка чата: 56 сценариев](docs/FINAL_EVAL.md) · [Классификация намерений и разбор регрессий](docs/INTENT_EVAL.md) · [Проверка памяти](docs/PROFILE_EVAL.md) · [Сравнение чата с шестью подграфами](docs/SUBGRAPH_EVAL.md).
 
 ## Состав
 
