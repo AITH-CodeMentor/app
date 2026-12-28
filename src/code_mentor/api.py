@@ -5,6 +5,7 @@ for multiple workers use a dedicated persistent LangGraph server/checkpointer.
 """
 from __future__ import annotations
 
+import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -17,7 +18,10 @@ from pydantic import BaseModel, Field
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from . import tracing
+from .errors import InputError, ServiceError
 from .service import MentorService, make_dependencies
+
+log = logging.getLogger(__name__)
 
 
 class SessionStart(BaseModel):
@@ -45,8 +49,7 @@ async def lifespan(app: FastAPI):
         try:
             yield
         finally:
-            if app.state.mentor.tracer:
-                app.state.mentor.tracer.flush_trace_async_logging()
+            tracing.flush(app.state.mentor.tracer)
 
 
 app = FastAPI(title="Code Mentor — exact user workflow", lifespan=lifespan)
@@ -62,25 +65,30 @@ async def trace_turns(request: Request, call_next):
         return response
 
 
+def _session_call(operation, *args, **kwargs):
+    try:
+        return operation(*args, **kwargs)
+    except (InputError, ServiceError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    except (ValueError, RuntimeError) as exc:
+        # Provider and schema errors can contain private inputs or rejected drafts.
+        log.warning("Session operation failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=400, detail="Не удалось обработать запрос. Повтори сообщение.") from None
+
+
 @app.post("/sessions")
 def start_session(body: SessionStart, request: Request):
-    try:
-        return request.app.state.mentor.start(**body.model_dump())
-    except (ValueError, RuntimeError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _session_call(request.app.state.mentor.start, **body.model_dump())
 
 
 @app.post("/sessions/{session_id}/resume")
 def resume_session(session_id: str, body: ResumeRequest, request: Request):
-    try:
-        return request.app.state.mentor.resume(session_id, body.answer)
-    except (ValueError, RuntimeError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _session_call(request.app.state.mentor.resume, session_id, body.answer)
 
 
 @app.delete("/sessions/{session_id}", status_code=204)
 def delete_session(session_id: str, request: Request, student_id: str = Query(min_length=1)):
-    if not request.app.state.mentor.delete_session(session_id, student_id):
+    if not _session_call(request.app.state.mentor.delete_session, session_id, student_id):
         raise HTTPException(status_code=404, detail="Чат не найден.")
     return Response(status_code=204)
 

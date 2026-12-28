@@ -1,0 +1,24 @@
+# Use with docker-compose.yml in a fresh project (scripts/compose-test.sh).
+services:
+  api:
+    ports: !reset []
+    volumes: !reset []
+    environment:
+      CODE_MENTOR_CHECKPOINT_DB: /tmp/checkpoints.sqlite3
+      CODE_MENTOR_PROFILE_DB: /tmp/profiles.sqlite3
+      CODE_MENTOR_TRACING: "0"
+      MLFLOW_TRACKING_URI: ""
+      MLFLOW_EXPERIMENT_NAME: ""
+    logging: {driver: none}
+  browser:
+    environment:
+      MENTOR_URL: http://api:8000
+  mlflow: !reset null
+  leetcode-mcp:
+    ports: !reset []
+    restart: "no"
+    logging: {driver: none}
+
+networks:
+  default:
+    internal: true

@@ -13,3 +13,26 @@ node_modules/
 *egg-info*
 evals/runs/
 .mlflow/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite*-journal
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.log
+
+# Local inputs, credentials and machine-specific settings
+/data/
+/opencode.json
+/opencode.jsonc
+/tests/e2e/llm.toml
+.secrets/
+auth.json
+chatgpt.json
+credentials.json
+*.pem
+*.key
+*.p12
+*.pfx

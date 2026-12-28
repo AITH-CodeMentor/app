@@ -1,0 +1,31 @@
+# Shared live settings. Add exactly one provider overlay after the data mounts.
+x-live: &live
+  CODE_MENTOR_MODE: real
+  # A nested login mount can leave HOME owned by root. The guard needs a writable cache.
+  HF_HOME: /tmp/huggingface
+  HF_HUB_DISABLE_TELEMETRY: "1"
+  CODE_MENTOR_MCP_URL: http://leetcode-mcp:3000/mcp
+  CODE_MENTOR_MCP_TOOL: search_problems
+  CODE_MENTOR_MCP_DETAIL_TOOL: get_problem
+  CODE_MENTOR_MCP_DIFFICULTY: ${CODE_MENTOR_MCP_DIFFICULTY:-EASY}
+  CODE_MENTOR_MCP_LIMIT: ${CODE_MENTOR_MCP_LIMIT:-10}
+  CODE_MENTOR_MCP_TIMEOUT: ${CODE_MENTOR_MCP_TIMEOUT:-15}
+
+services:
+  api:
+    environment: *live
+    networks: [default, outbound]
+    volumes:
+      - mentor-live-data:/data
+    depends_on:
+      leetcode-mcp:
+        condition: service_healthy
+  tests:
+    user: "${MENTOR_UID:-10001}:10001"
+    environment: *live
+    networks: [default, outbound]
+  leetcode-mcp:
+    profiles: !reset []
+
+volumes:
+  mentor-live-data:

@@ -1,5 +1,6 @@
 import sqlite3
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -36,6 +37,61 @@ def test_frontend_and_its_assets_are_served_with_the_api() -> None:
             assert revalidated.status_code == 304
             assert revalidated.headers["cache-control"] == "no-cache"
         assert client.get("/openapi.json").status_code == 200
+
+
+def test_adapter_errors_are_private_and_user_errors_stay_actionable(monkeypatch, caplog):
+    def fail(_):
+        raise ValueError("PRIVATE_PROVIDER_PAYLOAD")
+
+    with TestClient(app) as client:
+        case = {"mode": "own", "session_id": "chat", "student_id": "me", "problem": "Вывести 1", "code": "print(2)"}
+        monkeypatch.setattr(app.state.mentor.tutor.llm, "hint", fail)
+        failed = client.post("/sessions", json=case)
+        assert failed.status_code == 400
+        assert "PRIVATE_PROVIDER_PAYLOAD" not in failed.text + caplog.text
+        invalid = client.post("/sessions", json={**case, "session_id": ""})
+        assert invalid.status_code == 400 and "session_id" in invalid.json()["detail"]
+
+
+def test_secret_file_is_explicit_and_never_falls_back_to_another_key(tmp_path, monkeypatch):
+    from code_mentor import service
+
+    model = Mock()
+    monkeypatch.setattr(service, "OpenAIMentor", model)
+    monkeypatch.setenv("CODE_MENTOR_AUTH", "api")
+    monkeypatch.setenv("OPENAI_API_KEY", "unused")
+    key = tmp_path / "key"
+    monkeypatch.setenv("OPENAI_API_KEY_FILE", str(key))
+    key.write_text("test-only\n")
+    key.chmod(0o644)
+    with pytest.raises(RuntimeError, match="private file"):
+        service.real_mentor()
+    key.chmod(0o600)
+    service.real_mentor()
+    assert model.call_args.kwargs["api_key"] == "test-only"
+    key.write_text("")
+    with pytest.raises(RuntimeError, match="OPENAI_API_KEY"):
+        service.real_mentor()
+    model.assert_called_once()
+
+
+def test_container_diagnostics_stay_out_of_public_audit_and_profile(monkeypatch):
+    from code_mentor.sandbox import DisabledSandbox
+
+    def fail(*args):
+        return {"status": "container_error", "error": "PRIVATE_DAEMON_PATH"}
+
+    monkeypatch.setattr(DisabledSandbox, "run", fail)
+    with TestClient(app) as client:
+        response = client.post("/sessions", json={
+            "mode": "own", "session_id": "chat", "student_id": "me",
+            "problem": "Вывести 1", "code": "# RUN_ME\nprint(1)",
+        })
+        assert response.json()["final_status"] == "error_exit"
+        assert response.json()["audit_reason"]
+        profile = client.get("/students/me/profile")
+        assert profile.json()["events"][-1]["type"] == "container_error"
+        assert "PRIVATE_DAEMON_PATH" not in response.text + profile.text
 
 
 def test_practice_choice_delivers_assignment_and_accepts_submission() -> None:

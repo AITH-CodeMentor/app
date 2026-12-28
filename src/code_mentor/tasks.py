@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from . import leetcode
+from .errors import InputError, ServiceError
 
 
 @dataclass(frozen=True)
@@ -27,7 +28,7 @@ class TaskProvider(Protocol):
 
 class UnconfiguredLeetCodeTaskProvider:
     def select_task(self, concept: str, profile: dict[str, Any]) -> SelectedTask:
-        raise RuntimeError(
+        raise ServiceError(
             "Блок MCP LeetCode не подключён. Настрой CODE_MENTOR_MCP_URL, "
             "CODE_MENTOR_MCP_TOOL и форму аргументов своего MCP-сервера."
         )
@@ -46,7 +47,7 @@ class MCPToolError(RuntimeError):
     pass
 
 
-class NoMatchingTask(ValueError):
+class NoMatchingTask(InputError):
     """The catalog answered but no statement qualified for publication."""
 
 
@@ -220,7 +221,7 @@ class MCPLeetCodeTaskProvider:
                          else self._select(concept, rank, keyword, verify))
             return asyncio.run(asyncio.wait_for(operation, self.timeout))
         except TimeoutError as exc:
-            raise RuntimeError("MCP LeetCode: истекло время ожидания ответа.") from exc
+            raise ServiceError("MCP LeetCode: истекло время ожидания ответа.") from exc
         except (MCPToolError, ValueError):
             raise
         except Exception as exc:
@@ -229,4 +230,4 @@ class MCPLeetCodeTaskProvider:
                 cause = cause.exceptions[0]
             if isinstance(cause, (MCPToolError, ValueError)):
                 raise cause from exc
-            raise RuntimeError("Не удалось получить задачу. Проверьте подключение к MCP LeetCode.") from exc
+            raise ServiceError("Не удалось получить задачу. Проверьте подключение к MCP LeetCode.") from exc

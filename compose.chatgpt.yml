@@ -1,0 +1,15 @@
+# Opt in separately: refresh replaces the login file atomically, requiring a writable directory.
+x-login: &login
+  environment:
+    CODE_MENTOR_AUTH: chatgpt
+    CODE_MENTOR_CHATGPT_MODEL: ${CODE_MENTOR_CHATGPT_MODEL:-gpt-6-luna}
+  volumes:
+    - type: bind
+      source: ${HOME}/.config/code-mentor
+      target: /tmp/mentor/.config/code-mentor
+      bind:
+        create_host_path: false
+
+services:
+  api: *login
+  tests: *login

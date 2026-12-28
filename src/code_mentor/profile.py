@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -32,8 +33,11 @@ class StudentProfileStore:
                 payload TEXT NOT NULL, PRIMARY KEY(student_id, session_id, turn)
             )""")
 
+    @contextmanager
     def _connect(self):
-        return sqlite3.connect(self.path, timeout=10)
+        # A connection's own context manager ends the transaction but leaves it open.
+        with closing(sqlite3.connect(self.path, timeout=10)) as con, con:
+            yield con
 
     def record(self, *, event_id: str, student_id: str, session_id: str,
                event_type: str, concept: str = "", payload: dict[str, Any] | None = None) -> bool:

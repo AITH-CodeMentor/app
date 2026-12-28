@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from threading import Lock
 from typing import Any
 
@@ -9,6 +10,7 @@ from langgraph.types import Command
 
 from . import tracing
 from .agent import CHAT_PREFIX, PREFIX, Tutor
+from .errors import InputError
 from .graph import make_graph
 from .llm import DemoMentor, OpenAIMentor
 from .profile import StudentProfileStore
@@ -18,7 +20,8 @@ from .tasks import (MCPLeetCodeTaskProvider, DemoTaskProvider,
 
 
 def auth_mode(settings):
-    mode = settings.get("CODE_MENTOR_AUTH", "api" if settings.get("OPENAI_API_KEY") else "chatgpt")
+    key = settings.get("OPENAI_API_KEY") or settings.get("OPENAI_API_KEY_FILE")
+    mode = settings.get("CODE_MENTOR_AUTH", "api" if key else "chatgpt")
     if mode not in {"api", "chatgpt"}:
         raise RuntimeError("CODE_MENTOR_AUTH must be chatgpt or api")
     return mode
@@ -27,10 +30,18 @@ def auth_mode(settings):
 def real_mentor() -> OpenAIMentor:
     if auth_mode(os.environ) == "chatgpt":
         return OpenAIMentor(model=os.getenv("CODE_MENTOR_CHATGPT_MODEL") or "gpt-6-luna", chatgpt=True)
-    if not os.getenv("OPENAI_API_KEY"):
+    if key_file := os.getenv("OPENAI_API_KEY_FILE"):
+        path = Path(key_file)
+        if not path.is_file() or path.stat().st_mode & 0o077:
+            raise RuntimeError("OPENAI_API_KEY_FILE must be a private file (chmod 600)")
+        api_key = path.read_text().strip()
+    else:
+        api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
         raise RuntimeError("Set OPENAI_API_KEY for CODE_MENTOR_AUTH=api")
     max_tokens = os.getenv("OPENAI_MAX_TOKENS")
     return OpenAIMentor(
+        api_key=api_key,
         model=os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
         judge_model=os.getenv("OPENAI_JUDGE_MODEL") or None,
         max_tokens=int(max_tokens) if max_tokens else None,
@@ -72,7 +83,7 @@ class MentorService:
 
     def _session_lock(self, session_id: str):
         if session_id.startswith(PREFIX):
-            raise ValueError("Reserved session ID")
+            raise InputError("Reserved session ID")
         return self._session_locks[hash(session_id) % len(self._session_locks)]
 
     def start(self, session_id: str, student_id: str, mode: str = "",
@@ -81,11 +92,11 @@ class MentorService:
               *, text: str | None = None, attachment: str = ""):
         """Chat uses the tutor. Own and practice are structured workflow sessions."""
         if not session_id or not student_id:
-            raise ValueError("session_id and student_id are required")
+            raise InputError("session_id and student_id are required")
         if mode and mode not in {"own", "practice", "chat"}:
-            raise ValueError("mode must be 'own', 'practice' or 'chat'")
+            raise InputError("mode must be 'own', 'practice' or 'chat'")
         if (text is not None or attachment) and (mode != "chat" or question or problem or code):
-            raise ValueError("Для чата пришли одно сообщение text и, при необходимости, файл attachment.")
+            raise InputError("Для чата пришли одно сообщение text и, при необходимости, файл attachment.")
         initial = {"session_id": session_id, "student_id": student_id,
                    "entry_mode": mode, "task_concept": topic,
                    "case_received": bool(problem or code),
@@ -96,12 +107,12 @@ class MentorService:
         with self._session_lock(session_id):
             owner = self.graph.get_state(config).values.get("student_id")
             if self.tutor.state(session_id) or (mode == "chat" and owner is not None):
-                raise ValueError("Session ID is already in use")
+                raise InputError("Session ID is already in use")
             if mode == "chat":
                 return self.tutor.turn(session_id, student_id, text if text is not None else question,
                                        code, topic, problem=problem, attachment=attachment)
             if owner is not None and owner != student_id:
-                raise ValueError("Session ID is already in use")
+                raise InputError("Session ID is already in use")
             inputs = {"question": question, "topic": topic, "problem": problem, "code": code}
             return self._workflow(initial, config, mode, session_id, student_id, inputs)
 
@@ -110,13 +121,13 @@ class MentorService:
         with self._session_lock(session_id):
             if chat := self.tutor.state(session_id):
                 if not isinstance(answer, dict) or answer.get("action") != "message":
-                    raise ValueError("Ожидается сообщение.")
+                    raise InputError("Ожидается сообщение.")
                 return self.tutor.turn(session_id, chat["student_id"], answer.get("text", ""),
                                        answer.get("code", ""), attachment=answer.get("attachment", ""),
                                        turn_id=answer.get("turn_id"))
             state = self.graph.get_state(config)
             if not state.next:
-                raise ValueError("Session is not waiting for an answer (or has ended)")
+                raise InputError("Session is not waiting for an answer (or has ended)")
             inputs = answer if isinstance(answer, dict) else {"answer": answer}
             return self._workflow(Command(resume=answer), config, state.values.get("entry_mode"),
                                   session_id, state.values["student_id"], inputs)
@@ -132,7 +143,12 @@ class MentorService:
             prompt = next((p["value"] for p in response["waiting_for"]), {})
             reply = "\n".join(filter(None, (prompt.get("problem"), prompt.get("message"),
                                            prompt.get("question"), prompt.get("hint"), response["full_solution"])))
-            trace.reply(reply or response["final_status"], status=response["status"])
+            trace.reply(
+                reply or response["final_status"],
+                status=response["status"],
+                next_nodes=response["next_nodes"],
+                hints=response["hints_given"],
+            )
             return response
 
     def delete_session(self, session_id: str, student_id: str) -> bool:

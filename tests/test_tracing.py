@@ -298,6 +298,8 @@ def test_parallel_synthetic_turns_have_one_trace_each_with_separate_review_and_h
             root = next(s for s in trace.data.spans if not s.parent_id)
             assert root.inputs == {"text": turn.action.text}
             assert root.outputs == turn.reply
+            expected_tools = ["review_code", "get_hint"] if turn.number == 1 else ["get_hint"]
+            assert root.attributes["tools"] == expected_tools
             result = snapshot(trace)
             assert result["snapshot"] == {
                 k: profile[k] for k in ("student_id", "events", "learning_progress", "possible_difficulties")
@@ -406,6 +408,7 @@ def test_rejected_hint_and_private_failures_stay_out_of_spans(settings, monkeypa
             "/sessions/chat/resume", json={"answer": {"action": "message", "text": "Дай подсказку"}}
         )
         assert failed.status_code == 400
+        assert "PRIVATE_" not in failed.text
     trace = mlflow.get_trace(first.headers["X-MLflow-Trace-Id"])
     assert trace.info.tags["source"] == "app" and trace.info.response_preview == safe_fallback(1)
     failure = mlflow.get_trace(failed.headers["X-MLflow-Trace-Id"])
@@ -430,6 +433,7 @@ def test_practice_pauses_are_successful_spans(settings):
         assert all(s.status.status_code.name == "OK" for s in trace.data.spans)
         assert any(s.outputs == {"paused": True} for s in trace.data.spans)
         assert trace.info.tags["mode"] == "practice"
+        assert trace.data.spans[0].attributes["next_nodes"] == response.json()["next_nodes"]
         assert trace.info.tags["profile.changed"] == "false"
         assert trace.info.tags["profile.events_added"] == "0"
         assert snapshot(trace) == {
@@ -474,3 +478,59 @@ def test_unavailable_mlflow_does_not_prevent_chat(settings, monkeypatch):
             )
             read.assert_not_called()
     assert response.status_code == 200 and "X-MLflow-Trace-Id" not in response.headers
+
+
+def test_export_failures_cannot_replace_a_reply_or_the_original_exception(caplog):
+    tracer = Mock()
+    scope = tracer.start_span.return_value = Mock()
+    root = Mock(trace_id="trace")
+    scope.__enter__ = Mock(return_value=root)
+    scope.__exit__ = Mock(side_effect=RuntimeError("PRIVATE_CLOSE"))
+    root.set_outputs.side_effect = RuntimeError("PRIVATE_REPLY")
+    root.set_status.side_effect = RuntimeError("PRIVATE_STATUS")
+    tracer.flush_trace_async_logging.side_effect = RuntimeError("PRIVATE_FLUSH")
+    profiles = Mock()
+    profiles.evidence_snapshot.return_value = ({"learning_progress": {}, "possible_difficulties": {}, "events": []}, set())
+
+    def turn():
+        return tracing.turn(tracer, {}, "chat", "session", "student", {}, profiles=profiles)
+
+    with turn() as trace:
+        trace.reply("Привет")
+    with pytest.raises(ValueError, match="original"):
+        with turn():
+            raise ValueError("original")
+    tracing.flush(tracer)
+    assert scope.__exit__.call_count == 2
+    assert "PRIVATE_" not in caplog.text
+
+
+def test_unrecognized_tool_arguments_are_not_traced():
+    call = {"name": "review_code", "args": {"code": "print(2)", "private": "PRIVATE_MODEL_DATA"}}
+    handler = tracing.GraphTrace(Mock(), Mock())
+    handler.on_chain_start(
+        None, {"call": call}, name="tools", run_id="tool", parent_run_id="graph",
+        metadata={"langgraph_node": "tools"},
+    )
+    handler.on_chain_end({}, run_id="tool")
+    assert handler.mlflow.start_span_no_context.call_args.kwargs["inputs"] == {"code": "print(2)"}
+    assert tracing._output({"call": call})["tool_call"]["args"] == {"code": "print(2)"}
+
+
+@pytest.mark.parametrize("fail_at_start", [True, False])
+def test_mcp_tracing_never_retries_or_masks_tool_errors(fail_at_start, monkeypatch, caplog):
+    tracer = Mock()
+    start = tracer.start_span_no_context
+    if fail_at_start:
+        start.side_effect = RuntimeError("PRIVATE_START")
+    else:
+        start.return_value.end.side_effect = RuntimeError("PRIVATE_END")
+    monkeypatch.setattr(tracing, "_node", Mock(get=Mock(return_value=(tracer, Mock()))))
+    execute = Mock()
+    with tracing.mcp_call("search_problems", {}):
+        execute()
+    execute.assert_called_once()
+    with pytest.raises(ValueError, match="original"):
+        with tracing.mcp_call("get_problem", {}):
+            raise ValueError("original")
+    assert "PRIVATE_" not in caplog.text

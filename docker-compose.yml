@@ -1,12 +1,79 @@
+name: code-mentor
+
+x-container: &container
+  init: true
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
 services:
+  api:
+    <<: *container
+    user: "${MENTOR_UID:-10001}:10001"
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: api
+    environment:
+      CODE_MENTOR_MODE: mock
+      CODE_MENTOR_DOCKER: "0"
+      CODE_MENTOR_CHECKPOINT_DB: /data/checkpoints.sqlite3
+      CODE_MENTOR_PROFILE_DB: /data/profiles.sqlite3
+      CODE_MENTOR_TRACING: ${CODE_MENTOR_TRACING:-0}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_EXPERIMENT_NAME: ${MLFLOW_EXPERIMENT_NAME:-Code Mentor}
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    volumes:
+      - mentor-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  tests:
+    <<: *container
+    profiles: [test]
+    environment:
+      CODE_MENTOR_MODE: mock
+      CODE_MENTOR_DOCKER: "0"
+      CODE_MENTOR_TRACING: "0"
+      CODE_MENTOR_RUN_LIVE_TESTS: "0"
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: tests
+
+  browser:
+    <<: *container
+    profiles: [test]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: browser
+    shm_size: 512m
+    depends_on:
+      api:
+        condition: service_healthy
+
   leetcode-mcp:
+    <<: *container
+    profiles: [mcp]
     build: ./docker/leetcode-mcp
-    init: true
     restart: unless-stopped
+    networks: [default, outbound]
     ports:
       - "127.0.0.1:${MCP_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('node:net').connect(3000, '127.0.0.1').on('connect', () => process.exit(0))"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
 
   mlflow:
+    profiles: [tracing]
     image: ghcr.io/mlflow/mlflow:v3.19.0
     init: true
     restart: unless-stopped
@@ -16,6 +83,7 @@ services:
       - mlflow
       - server
       - --host=0.0.0.0
+      - --allowed-hosts=mlflow:5000,localhost:*,127.0.0.1:*
       - --port=5000
       - --workers=1
       - --backend-store-uri=sqlite:////data/mlflow.db
@@ -29,3 +97,9 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
+
+volumes:
+  mentor-data:
+
+networks:
+  outbound:

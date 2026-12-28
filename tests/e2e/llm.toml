@@ -1,4 +1,0 @@
-[llm]
-base_url = "http://127.0.0.1:8099/v1"
-model = "qwen4-35b-a3b-fp8"
-max_tokens = 4096

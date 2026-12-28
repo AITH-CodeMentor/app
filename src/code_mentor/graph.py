@@ -11,6 +11,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import StateGraph, START, END
 from langgraph.types import interrupt
 
+from .errors import InputError
 from .llm import DiagnosisOutput, MentorLLM
 from .profile import StudentProfileStore
 from .rules import (MAX_HINTS, code_hash, initial_missing, merge_fields,
@@ -106,6 +107,17 @@ def revision_context(s):
     return {"previous_question": s["previous_question"], "previous_code": s["previous_code"]}
 
 
+def _diagnosis_context(s: MentorState) -> dict[str, Any]:
+    return {
+        "problem": s.get("problem", ""),
+        "code": s.get("code", ""),
+        "question": s.get("question", ""),
+        "profile": s.get("profile", {}),
+        "execution": s.get("execution", {}),
+        "extra_context": s.get("extra_context", ""),
+    }
+
+
 def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
                sandbox: Sandbox | None = None, task_provider: TaskProvider | None = None):
     runner = sandbox or DisabledSandbox()
@@ -123,11 +135,11 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
                 "expected_fields": {"own": ["problem", "code", "question"], "practice": ["topic"]},
             })
             if not isinstance(answer, dict) or answer.get("mode") not in {"own", "practice"}:
-                raise ValueError("Ожидается {'mode': 'own'|'practice', ...}")
+                raise InputError("Ожидается {'mode': 'own'|'practice', ...}")
             choice = answer["mode"]
             topic = str(answer.get("topic", topic)).strip()
             if choice == "practice" and not topic:
-                raise ValueError("Для тренировки нужна конкретная тема ('topic').")
+                raise InputError("Для тренировки нужна конкретная тема ('topic').")
             submission = merge_fields(s, answer)
         else:
             submission = {}
@@ -171,21 +183,21 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
             text = response.get("text", "")
             code = response.get("code", "")
             if not isinstance(text, str) or not isinstance(code, str):
-                raise ValueError("Ожидался текст сообщения или код.")
+                raise InputError("Ожидался текст сообщения или код.")
             if code.strip():
                 fields = {"action": "new_attempt", "code": code}
                 if text.strip():
                     fields["problem" if not s.get("problem") else "question"] = text.strip()
                 return fields, updates
             if not text.strip() or len(text) > 20000:
-                raise ValueError("Отправь непустое сообщение до 20 000 символов.")
+                raise InputError("Отправь непустое сообщение до 20 000 символов.")
             student, session = s["student_id"], s["session_id"]
             if cached is None:
                 cached = profiles.tutoring_turns(student, session, start)
             if index < len(cached):
                 turn = cached[index]
                 if turn["message"] != text:
-                    raise ValueError("История сообщений изменилась. Открой чат заново.")
+                    raise InputError("История сообщений изменилась. Открой чат заново.")
             else:
                 choice, turn = resolve_message(llm, s, prompt, history, reply, text)
                 if choice is not None:
@@ -210,7 +222,7 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
                 "message": "С чего хочешь начать? Можем разобрать условие, обсудить идею или проверить твой код.",
                 "expected_fields": ["code", "question"]})
             if not isinstance(answer, dict):
-                raise ValueError("Ожидается {'code': '...', 'question': '...'}")
+                raise InputError("Ожидается {'code': '...', 'question': '...'}")
             fields = merge_fields(s, answer)
             return {**updates, **fields, "awaiting_generated_task": False, "case_received": True,
                     "execution": {}, "diagnosis": {}, "analysis_diagnosis": {},
@@ -223,7 +235,7 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
             "message": "Отправь условие задачи, свою попытку решения и вопрос.",
             "expected_fields": ["problem", "code", "question", "tests"]})
         if not isinstance(answer, dict):
-            raise ValueError("Ожидается словарь с условиями/кодом/вопросом")
+            raise InputError("Ожидается словарь с условиями/кодом/вопросом")
         return {**updates, **merge_fields(s, answer), "case_received": True,
                 "attempt": 1, "hints_given": 0, "events": s.get("events", [])}
 
@@ -244,9 +256,7 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
                 hypothesis=f"Ошибка синтаксиса: {syn}", issue_key="syntax_error", concept="python_syntax",
                 evidence="ast.parse обнаружил SyntaxError; программа не выполнялась.")
         else:
-            payload = {**revision_context(s), "problem": s.get("problem", ""), "code": s.get("code", ""),
-                "question": s.get("question", ""), "profile": s.get("profile", {}),
-                "execution": s.get("execution", {}), "extra_context": s.get("extra_context", "")}
+            payload = {**revision_context(s), **_diagnosis_context(s)}
             if s.get("clarifying") and s.get("previous_code") and s.get("previous_code") != s.get("code"):
                 payload["previous_code"] = s.get("previous_code")
             diag = llm.diagnose(payload)
@@ -262,10 +272,10 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
                     hypothesis=f"Ошибка синтаксиса: {syn}", issue_key="syntax_error", concept="python_syntax",
                     evidence="AST-проверка").model_dump()
             else:
-                diag = llm.diagnose({"problem": s.get("problem", ""), "code": s.get("code", ""),
-                    "question": s.get("question", ""), "profile": s.get("profile", {}),
-                    "execution": s.get("execution", {}), "extra_context": s.get("extra_context", "")}).model_dump()
-        question = missing or ((diag.get("clarification_question") or "Уточни ожидаемое и фактическое поведение программы.") if not diag.get("data_sufficient") else "")
+                diag = llm.diagnose(_diagnosis_context(s)).model_dump()
+        question = missing
+        if not question and not diag.get("data_sufficient"):
+            question = diag.get("clarification_question") or "Уточни ожидаемое и фактическое поведение программы."
         return {"diagnosis": diag, "analysis_diagnosis": diag, "enough": not bool(question),
                 "missing_question": question, "context_changed": False}
 
@@ -330,12 +340,14 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
         return {"extra_context": new, "context_changed": True}
 
     def save_audit(s: MentorState) -> dict[str, Any]:
-        error = s.get("execution", {}).get("error", "Неизвестная ошибка контейнера")
+        # Both the audit event and audit_reason are visible to the student.
+        # Docker stderr can include host paths and daemon configuration.
+        error = "Не удалось выполнить проверку в изолированной среде."
         profiles.record(event_id=f"{s.get('session_id','')}:container:{s.get('attempt',1)}",
                         student_id=s.get("student_id", "anonymous"),
                         session_id=s.get("session_id", ""), event_type="container_error",
-                        payload={"description": str(error)[:2000]})
-        return {"audit_reason": str(error)[:2000]}
+                        payload={"description": error})
+        return {"audit_reason": error}
 
     def error_exit(s: MentorState) -> dict[str, Any]:
         return {"final_status": "error_exit"}
@@ -429,7 +441,7 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
                        "reason": fallback_reason if used_fallback else "LLM-judge approved",
                        "judge_reviews": review_history,
                        "fallback": used_fallback})
-        return {"hint_text": text, "leak_detected": any_leak,
+        return {"hint_candidate": "", "hint_text": text, "leak_detected": any_leak,
                 "hint_review": {"approved": not used_fallback,
                                 "used_fallback": used_fallback,
                                 "checks": review_history,
@@ -465,7 +477,7 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
                             "hint_level": s.get("hint_level", 1),
                             "actions": ["new_attempt", "request_hint", "finish"]})
         if not isinstance(choice, dict) or choice.get("action") not in {"new_attempt", "request_hint", "finish"}:
-            raise ValueError("Expected {'action': 'new_attempt' | 'request_hint' | 'finish'}")
+            raise InputError("Expected {'action': 'new_attempt' | 'request_hint' | 'finish'}")
         action = choice["action"]
         if action != "new_attempt":
             record_action(s, action)
@@ -490,14 +502,14 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
             answer, updates = wait_for_student(s, {"type": "new_attempt", "message": "Отправь новую версию кода.",
                                 "accepted_fields": ["code", "question", "tests"]})
             if not isinstance(answer, dict) or not isinstance(answer.get("code"), str):
-                raise ValueError("Expected {'code': '...'}")
+                raise InputError("Expected {'code': '...'}")
             changes = {**updates, **merge_fields(s, answer)}
         else:
             changes = {"code": code}
             if s.get("pending_question"):
                 changes["question"] = s["pending_question"]
         if not changes.get("code", "").strip():
-            raise ValueError("New attempt must contain nonempty code")
+            raise InputError("New attempt must contain nonempty code")
         record_action(s, "new_attempt")
         return {**changes, "attempt": s.get("attempt", 1) + 1,
                 "pending_code": "", "pending_question": "", "execution": {}, "diagnosis": {},
@@ -526,7 +538,7 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
         if isinstance(answer, dict):
             answer = answer.get("choice", "")
         if answer not in {"yes", "no"}:
-            raise ValueError("Expected yes/no")
+            raise InputError("Expected yes/no")
         return {"chat_choice_set": True, "chat_choice": answer == "yes"}
 
     def route_free_dialogue(s: MentorState) -> Literal["knowledge_dialogue", "wants_extra"]:
@@ -549,7 +561,7 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
                 "actions": ["message", "done"],
             })
             if not isinstance(reply, dict) or reply.get("action") not in {"message", "done"}:
-                raise ValueError("Expected {'action': 'message', 'text': '...'} or {'action': 'done'}")
+                raise InputError("Expected {'action': 'message', 'text': '...'} or {'action': 'done'}")
             if reply["action"] == "done":
                 return {"dialogue_history": history, "chat_choice": False}
             question = str(reply.get("text") or "").strip()
@@ -559,7 +571,7 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
                 previous = profiles.get_chat_turn(s.get("session_id", ""), len(history))
                 if previous is not None:
                     if previous["question"] != question:
-                        raise ValueError("Chat replay changed previously accepted message")
+                        raise InputError("Chat replay changed previously accepted message")
                     answer = previous["answer"]
                 else:
                     response = llm.knowledge_chat({
@@ -585,7 +597,7 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
         if isinstance(reply, dict):
             reply = reply.get("choice", "")
         if reply not in {"yes", "no"}:
-            raise ValueError("Expected yes/no")
+            raise InputError("Expected yes/no")
         return {"extra_choice": reply == "yes", "extra_choice_set": True}
 
     def route_extra(s: MentorState) -> Literal["extra_assignment", "__end__"]:
@@ -611,7 +623,7 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
     def compose_assignment(s, task):
         concept = s.get("task_concept", "python_basics")
         if not task.problem.strip():
-            raise ValueError("MCP вернул пустое условие задачи")
+            raise InputError("MCP вернул пустое условие задачи")
         prepared = llm.compose_assignment({
             "mcp_task": task.problem,
             "mcp_source": task.source,
@@ -621,7 +633,7 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
         })
         statement = prepared.problem.strip()
         if not statement:
-            raise ValueError("LLM вернула пустое условие задачи")
+            raise InputError("LLM вернула пустое условие задачи")
         return {"problem": statement, "code": "", "question": "", "tests": [],
                 "student_clarifications": "", "extra_context": "",
                 "tutoring_history": [], "student_message": "", "student_intent": "",
@@ -635,9 +647,20 @@ def bind_steps(llm: MentorLLM, profiles: StudentProfileStore,
                 "knowledge_hypothesis": {}, "hypothesis_version": "",
                 "full_solution_text": "", "final_status": ""}
 
-    return {name: fn for name, fn in locals().items()
-            if name in BLOCK_LABELS or name.startswith("route_")
-            or name in {"compose_assignment", "record_action"}}
+    # Keep exports explicit: local helpers must not become callable graph steps by accident.
+    nodes = (
+        start_question, practice_profile, student_input, load_profile, analyze_solution,
+        enough_data, clarify_student, need_run, isolated_run, crashed, execution_result,
+        analyze_error, logic_error, container_error, enrich_context, save_audit, error_exit,
+        fix_hypothesis, current_hint, check_hint_leak, full_solution, student_actions,
+        new_attempt, requests_hint, finishes, wants_free_dialogue, knowledge_dialogue,
+        wants_extra, extra_assignment, generate_assignment,
+    )
+    routes = (
+        route_start, route_enough, route_run, route_run_outcome, route_error,
+        route_hint_budget, route_action, route_free_dialogue, route_extra,
+    )
+    return {fn.__name__: fn for fn in (*nodes, *routes, compose_assignment, record_action)}
 
 
 def make_graph(llm: MentorLLM, profiles: StudentProfileStore,

@@ -4,7 +4,10 @@ const { writeFileSync } = require("node:fs");
 const { resolve } = require("node:path");
 const { chromium } = require("playwright-core");
 
-const base = `http://127.0.0.1:${process.env.API_PORT || 8010}`;
+const base = process.env.MENTOR_URL;
+assert.ok(base, "Run this check against the isolated Compose API");
+const scenario = process.argv[2] || "--mock";
+assert.ok(["--mock", "--live", "--s16"].includes(scenario));
 
 async function checkRevision(page, send, output) {
   const messages = JSON.parse(execFileSync(process.env.PYTHON || "python3", ["-c", `
@@ -27,7 +30,7 @@ print(json.dumps([lesson["opening"], *(move["text"] for move in lesson["followup
       trace: data.trace, profile: await response.json(),
     };
     results.push(turn);
-    console.log(`S16 t${i + 1} ${turn.trace} h${turn.hints}: ${turn.reply}`);
+    console.log(`S16 turn ${i + 1}: ${turn.hints} hints`);
     if (i === 3) {
       await page.locator("#account").click();
       await page.locator("#profile-stats p").first().waitFor({ timeout: 5000 });
@@ -69,7 +72,7 @@ async function checkChat(page) {
   const sessions = new Set();
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
-  page.setDefaultTimeout(120000);
+  page.setDefaultTimeout(scenario === "--mock" ? 10000 : 180000);
   await page.goto(base);
 
   async function post(action, expected, outgoing) {
@@ -100,7 +103,7 @@ async function checkChat(page) {
       message, { timeout: 5000 },
     );
     assert.doesNotMatch(await page.locator(".thread").innerText(), /подсказка\s*№?\s*\d|уровень подсказки/i);
-    if (process.argv[2] === "--s16") data.trace = response.headers()["x-mlflow-trace-id"];
+    if (scenario === "--s16") data.trace = response.headers()["x-mlflow-trace-id"];
     return data;
   }
 
@@ -109,8 +112,38 @@ async function checkChat(page) {
     await box.fill(text);
     await box.press("Enter");
   }, expected, attachment ? { text, attachment } : { text });
+  async function submitFile() {
+    const file = "print(42)\n";
+    await page.locator("#home-form input[type=file]").setInputFiles({
+      name: "answer.py", mimeType: "text/plain", buffer: Buffer.from(file),
+    });
+    await page.locator("#home-form .file-chip span").waitFor();
+    const result = await send("Задание — вывести 42. Проверь файл.", "agent_reply", "#home-problem", file);
+    assert.equal(await page.locator(".mine pre").textContent(), file);
+    return result;
+  }
+
   try {
-    if (process.argv[2] === "--s16") {
+    if (scenario === "--mock") {
+      // The demo mentor classifies explicit attachments and topic cards deterministically.
+      const first = await submitFile();
+      assert.equal(first.hints_given, 1);
+      await page.reload();
+      assert.equal(await page.locator(".mine pre").textContent(), "print(42)\n");
+      const followup = await send("Объясни подробнее", "agent_reply");
+      assert.equal(followup.session_id, first.session_id);
+      assert.equal(followup.hints_given, 1);
+      await page.goto(base);
+      const card = page.locator(".card strong").filter({ hasText: /^Стек$/ });
+      const practice = await post(() => card.click(), "agent_reply");
+      assert.match(practice.generated_task, /Демо-задание.*Стек/);
+      assert.equal(practice.hints_given, 0);
+      assert.notEqual(practice.session_id, first.session_id);
+      assert.deepEqual(errors, []);
+      console.log("Mock browser: upload, reload, resume and new practice chat passed");
+      return;
+    }
+    if (scenario === "--s16") {
       await checkRevision(page, send, process.argv[3]);
       assert.deepEqual(errors, []);
       return;
@@ -154,13 +187,7 @@ async function checkChat(page) {
     console.log("P1: own task, simplification, reload, hint, revision passed");
 
     await page.goto(base);
-    const file = "print(42)\n";
-    await page.locator("#home-form input[type=file]").setInputFiles({
-      name: "answer.py", mimeType: "text/plain", buffer: Buffer.from(file),
-    });
-    await page.locator("#home-form .file-chip span").waitFor();
-    await send("Задание — вывести 42. Проверь файл.", "agent_reply", "#home-problem", file);
-    assert.equal(await page.locator(".mine pre").textContent(), file);
+    await submitFile();
     console.log("Explicit attachment sent separately and preserved");
 
     for (const topic of ["Поиск", "Хеш-таблицы", "Стек"]) {
@@ -177,7 +204,7 @@ async function checkChat(page) {
         assert.notEqual(other.generated_task, task.generated_task);
         assert.equal(other.hints_given, 0);
       }
-      console.log(`P2: ${topic} passed: ${task.generated_task.slice(0, 100)}`);
+      console.log(`P2: ${topic} passed`);
     }
     assert.deepEqual(errors, []);
   } finally {
@@ -190,7 +217,7 @@ async function checkChat(page) {
 }
 
 async function main() {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, headless: true });
   try {
     await checkChat(await browser.newPage());
   } finally {

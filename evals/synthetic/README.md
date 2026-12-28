@@ -9,10 +9,11 @@ HTTP API, Astra проверяет реплики, занятия и траек�
 
 ## Запуск из корня репозитория
 
-Установите `python -m pip install -e ".[all]"`. Если вход ещё не выполнен,
-запустите `python -m code_mentor.chatgpt`. Для выдачи заданий нужны
-`CODE_MENTOR_MCP_*` в `.env` или окружении и работающий LeetCode MCP
-(`make mcp-local` в другом терминале либо `make mcp-up`; проверка `make test-mcp`).
+**Docker Compose:** `make eval-synthetic-list` покажет сценарии без входа. Для живых прогонов [войдите через ChatGPT](../../README.md#run-the-live-tutor) и выберите [набор](../../README.md#evaluation). Команды `make eval-synthetic-smoke`, `make eval-synthetic` и `make eval-synthetic-benchmark` запускают собственный LeetCode MCP.
+
+**Python на хосте:** для команд ниже установите `python -m pip install -e ".[all]"`.
+Если вход ещё не выполнен, запустите `python -m code_mentor.chatgpt`. Для выдачи заданий
+задайте `CODE_MENTOR_MCP_*` в `.env` или окружении и выполните `make mcp-up`.
 
 ```bash
 python -m evals.synthetic list
@@ -185,7 +186,7 @@ HTTP-хода в секундах. Сверяются уникальность �
 отличается от сохранённой задачи. Проверьте реплику и контекст в MLflow:
 одно отличие формулировок ещё не означает ошибку.
 
-В `evals/runs/traced-s01/report.md` нажмите **t1**, **t2** и т. д. под описанием занятия, чтобы открыть соответствующий ход в [MLflow](http://127.0.0.1:5001/). В `*.trace.json` у хода сохранены `mlflow_trace_id` и `mlflow_trace_url`. Вкладка **Sessions** показывает реплики в хронологическом порядке, **Traces** — [дерево вызовов наставника](../../README.md#трассировка-в-mlflow).
+В `evals/runs/traced-s01/report.md` нажмите **t1**, **t2** и т. д. под описанием занятия, чтобы открыть соответствующий ход в [MLflow](http://127.0.0.1:5001/). В `*.trace.json` у хода сохранены `mlflow_trace_id` и `mlflow_trace_url`. Вкладка **Sessions** показывает реплики в хронологическом порядке, **Traces** — [дерево вызовов наставника](../../docs/REFERENCE.md#трассировка-в-mlflow).
 
 В эксперименте **Code Mentor** найдите трассы по тегу `eval.run` (имя каталога, здесь `traced-s01`) или `eval.case` (например, `S01-insecure-01`). Также доступны `eval.story`, `eval.lesson`, `eval.turn`. Номер хода сквозной для всей истории. Проверка повторной доставки не добавляет реплику. Трассы остаются после очистки временных БД. Метка намерения `action.kind`, личные заметки актёра и внешняя оценка остаются в артефактах прогона.
 

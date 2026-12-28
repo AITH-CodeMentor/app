@@ -9,6 +9,8 @@ from uuid import NAMESPACE_URL, uuid5
 
 from langgraph.graph import END, START, StateGraph
 
+from .errors import ServiceError
+from .evidence import review_evidence
 from .graph import bind_steps, revision_context
 from .rules import MAX_HINTS, merge_fields, syntax_correction, syntax_observation
 from .state import MentorState
@@ -329,6 +331,7 @@ class Subflows:
         }
 
     def invoke(self, name, data):
+        # Isolate LangGraph callbacks/checkpoints, carrying only the active trace parent.
         return Context().run(self.graphs[name].invoke, data, config=subflow_config(name))
 
     def read_profile(self, s: ProfileQuery):
@@ -484,7 +487,7 @@ class Subflows:
             task = self.tasks.select_task(concept=s["task_concept"], profile=s["profile"], **options)
         except ValueError as exc:
             if isinstance(self.tasks, MCPLeetCodeTaskProvider) and not isinstance(exc, NoMatchingTask):
-                raise RuntimeError("Не удалось проверить ответ при подборе задачи.") from exc
+                raise ServiceError("Не удалось проверить ответ при подборе задачи.") from exc
             return {"refusal": _no_match(s)}
         if not task.problem.strip():
             return {"refusal": "Не получил условие задачи. Попробуем другую тему?"}
@@ -494,6 +497,13 @@ class Subflows:
         return self.steps["compose_assignment"](s, s["selected"])
 
     def exercise(self, s, name, args, requested):
+        """Only this boundary transfers lesson state between the chat and a tool."""
+        data, fresh = self._exercise_inputs(s, name, args, requested)
+        result = self.invoke(name, data)
+        return self._exercise_updates(s, name, data, result, fresh)
+
+    @staticmethod
+    def _exercise_inputs(s, name, args, requested):
         lesson = s.get("lesson", {})
         different_task = (
             name == "review_code" and args.get("different_task") and args["problem"] != lesson.get("problem")
@@ -548,7 +558,10 @@ class Subflows:
                     "message": s["text"],
                     "restrictions": s["classification"]["restrictions"],
                 }
-        result = self.invoke(name, data)
+        return data, fresh
+
+    @staticmethod
+    def _exercise_updates(s, name, data, result, fresh):
         if result.get("refusal"):
             if name in {"get_hint", "get_solution"}:
                 return {"refusal": result["refusal"]}
@@ -563,85 +576,13 @@ class Subflows:
         if name == "pick_task":
             stage, reply = "solve_generated_task", result["problem"]
         elif name == "review_code":
+            evidence = review_evidence(data, result)
             if result.get("error_origin") == "container":
                 stage, reply = "finished", "Не удалось выполнить проверку в изолированной среде."
-                evidence = {"type": "container_error", "concept": ""}
             elif not result["enough"]:
                 stage, reply = "clarification", result["missing_question"]
-                revision = result["diagnosis"].get("revision")
-                if (
-                    revision
-                    and revision["before"].strip()
-                    and revision["before"] in data["previous_code"]
-                    and revision["after"].strip()
-                    and revision["after"] in result["code"]
-                    and revision["before"] != revision["after"]
-                    and revision["observation"].strip()
-                ):
-                    evidence = {
-                        "type": "ungraded_revision",
-                        "concept": concept,
-                        "observation": revision["observation"],
-                        "grade": "insufficient",
-                    }
-            else:
-                grade = result["assessment"]
-                if grade["result"] != "insufficient":
-                    kind = "suspected_gap"
-                    if grade["result"] == "correct":
-                        kind = (
-                            "corrected_attempt" if data["previous_concept"] else "demonstrated_understanding"
-                        )
-                    elif grade.get("proposed_fix"):
-                        kind = "partial_understanding"
-                    evidence = {
-                        "type": kind,
-                        "concept": grade["concept"],
-                        "issue": issue,
-                        "observation": grade["observation"],
-                        "grade": grade["result"],
-                    }
-                    reported = grade["reported_difficulty"]
-                    previous = data["previous_concept"]
-                    correction = grade["previous_correction"].strip()
-                    if (
-                        reported
-                        and reported["quote"].strip()
-                        and reported["quote"] in data["student_message"]
-                        and reported["observation"].strip()
-                        and (
-                            not correction
-                            or reported["concept"] == grade["concept"]
-                            and any(char.isalpha() for char in reported["quote"])
-                        )
-                    ):
-                        evidence["reported_difficulty"] = reported["observation"]
-                        if kind == "suspected_gap" and reported["kind"] == "misconception":
-                            evidence["type"] = "reported_misconception"
-                    if (
-                        correction
-                        and previous
-                        and previous != grade["concept"]
-                        and data["previous_code"] != result["code"]
-                        and grade["result"] != "correct"
-                    ):
-                        evidence.update(corrected_concept=previous, correction=correction)
-                    skill = grade["applied_skill"]
-                    if skill and grade["result"] == "correct":
-                        prior = result["profile"]["learning_progress"].get(skill["concept"])
-                        if (
-                            prior
-                            and prior["type"] == "self_report"
-                            and skill["concept"] != grade["concept"]
-                            and skill["code_quote"].strip()
-                            and skill["code_quote"] in result["code"]
-                            and skill["observation"].strip()
-                        ):
-                            evidence.update(
-                                applied_concept=skill["concept"], application=skill["observation"]
-                            )
-                if result["hints_given"] >= MAX_HINTS:
-                    stage = "full_solution"
+            elif result["hints_given"] >= MAX_HINTS:
+                stage = "full_solution"
         elif name == "get_solution":
             stage, reply = "finished", result["full_solution_text"]
             grade = result["assessment"]
@@ -662,6 +603,7 @@ class Subflows:
                 "hint_level": result["hints_given"],
             }
         ids = s.get("workflow_ids", [])
+        # Never carry a raw candidate, tool arguments or a request for help to the next turn.
         saved = {
             k: v for k, v in result.items()
             if k in MentorState.__annotations__ and k not in {"hint_candidate", "hint_request"}

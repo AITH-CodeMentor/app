@@ -1,0 +1,19 @@
+# Only source and checked-in test inputs belong in the build context.
+**
+!pyproject.toml
+!src/code_mentor/*.py
+!src/code_mentor/web/*.js
+!src/code_mentor/web/*.css
+!src/code_mentor/web/*.html
+!src/code_mentor/web/computer.png
+!docs/SCHEME_MAPPING.md
+!docs/edges.csv
+!tests/*.py
+!tests/e2e/*.py
+!tests/e2e/browser.cjs
+!evals/handoff/*.py
+!evals/handoff/fixtures/*.json
+!evals/synthetic/*.py
+!evals/synthetic/*.toml
+!evals/synthetic/*.jsonl
+!evals/synthetic/s16_original.json

@@ -8,110 +8,30 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ValidationError
 
 from . import tracing
-from .intent import CodeRole, Intent, Restriction, classify, permits_hint
+from .chat_tools import TOOLS, CodeTool, available_tools, requested, review_result
+# Preserve existing imports of the model schemas from code_mentor.agent.
+from .chat_tools import (
+    Tool as Tool,
+    get_hint as get_hint,
+    get_solution as get_solution,
+    get_user_profile as get_user_profile,
+    grade_user_topic as grade_user_topic,
+    pick_task as pick_task,
+    review_code as review_code,
+    run_code as run_code,
+)
+from .errors import InputError, ServiceError
+from .evidence import answer_evidence
+from .intent import CodeRole, Intent, Restriction, classify
 from .llm import DemoMentor
 from .rules import MAX_CODE_LENGTH, MAX_HINTS, MAX_PROBLEM_LENGTH, syntax_observation
 from .state import MentorState
 from .subflows import EARLY_SOLUTION, Subflows
 
 
-class Tool(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
-
-
-class get_user_profile(Tool):
-    """Вспомнить предыдущие попытки, сомнения, ошибки и исправления ученика, в том числе из других чатов."""
-
-
-class grade_user_topic(Tool):
-    """Сохранить самооценку, затруднение или рассуждение без новой программы. Попытку с пояснением оценивает review_code."""
-
-    topic: str = Field(
-        min_length=1, max_length=1000, description="Только название навыка в 2–5 словах, без оценки ученика."
-    )
-
-
-class pick_task(Tool):
-    """Подобрать новую задачу по явной просьбе студента."""
-
-    topic: str = Field(
-        min_length=1,
-        max_length=160,
-        description=(
-            "Один точный англоязычный тег LeetCode, без уточнений и поднавыков. Для "
-            "словарей (поиск по ключу, отсутствие ключа, частоты) — hash-table, для "
-            "индексов, списков и максимума — array, для рекурсии — recursion, для "
-            "двоичного поиска — binary-search, для строк — string, для простых циклов "
-            "и условий — simulation. Не отправляй названия затруднений из профиля. "
-            "При просьбе упростить или усложнить сохраняй навык, а не сюжет или тип входа."
-        ),
-    )
-    keyword: str = Field(
-        default="",
-        max_length=48,
-        description=(
-            "Короткий английский поисковый запрос для дополнительной выборки LeetCode "
-            "по конкретному навыку. Для новичка ищи упражнение с одним действием над "
-            "данными, например running sum, index, concatenation, frequency, membership. "
-            "При повторной просьбе о более простой задаче меняй запрос. "
-            "Только общие термины, без кода и личных данных. Иначе пустая строка."
-        ),
-    )
-
-
-class CodeTool(Tool):
-    model_config = ConfigDict(str_strip_whitespace=False)
-    code: str = Field(
-        default="",
-        max_length=MAX_CODE_LENGTH,
-        description=(
-            "Дословная непрерывная цитата программы из ПОСЛЕДНЕГО сообщения ученика, без ограждений. "
-            "Сохраняй ошибки, отступы, комментарии и переносы строк. Для файла или ранее "
-            "сохранённой попытки без нового кода передай пустую строку."
-        ),
-    )
-
-
-class review_code(CodeTool):
-    """Проверить новую попытку из текущей реплики или принять ожидаемое уточнение. Для подсказки к уже проверенной попытке используй get_hint."""
-
-    problem: str = Field(
-        description="Условие своей задачи из диалога. Если условие неизвестно или уже сохранено, пустая строка.",
-        max_length=MAX_PROBLEM_LENGTH,
-    )
-    different_task: bool = Field(
-        default=False,
-        description=(
-            "True начинает отдельную задачу с первой попытки. Только для перехода к другому "
-            "заданию укажи True и его условие в problem. Для первой отправки, уточнения, "
-            "смены параметра или исправления уже проверенного варианта — False."
-        ),
-    )
-
-
-class get_hint(Tool):
-    """Дать первую подсказку после проверки ошибки или следующую по просьбе, в том числе после пояснения или grade_user_topic."""
-
-
-class get_solution(Tool):
-    """Оценить попытку и дать полное решение после трёх подсказок по прямой просьбе студента."""
-
-
-class run_code(CodeTool):
-    """Запустить присланный код и показать только реальный вывод или ошибку, без проверки решения."""
-
-    stdin: str = Field(
-        default="", max_length=10000, description="Только явно заданный ввод или пустая строка."
-    )
-
-
-TOOLS = {
-    t.__name__: t
-    for t in (get_user_profile, grade_user_topic, pick_task, review_code, get_hint, get_solution, run_code)
-}
 MAX_CALLS = 4
 MAX_MESSAGE_LENGTH = MAX_PROBLEM_LENGTH + 2 * MAX_CODE_LENGTH
 PREFIX = "mentor:"
@@ -530,44 +450,18 @@ def _choose(llm, s):
     for call in s["calls"]:
         messages.append(AIMessage("", tool_calls=[call["request"]]))
         messages.append(ToolMessage(_json(call["result"]), tool_call_id=call["request"]["id"]))
-    legacy_submission = bool(s["code"]) and not s["calls"]
-    if legacy_submission:
-        available = {"review_code": review_code, "run_code": run_code}
-    else:
-        used = {c["request"]["name"] for c in s["calls"]}
-        available = {name: tool for name, tool in TOOLS.items() if name not in used}
-        if "review_code" in used:
-            available.pop("grade_user_topic", None)
-        if not _requested(s, "get_hint"):
-            available.pop("get_hint", None)
-        if not _requested(s, "get_solution"):
-            available.pop("get_solution", None)
-    options = {"tool_choice": "required"} if legacy_submission else {}
+    available, required = available_tools(s)
+    options = {"tool_choice": "required"} if required else {}
     bound = llm.model.bind_tools(list(available.values()), parallel_tool_calls=False, **options)
     response = bound.invoke(messages)
     if response.invalid_tool_calls or len(response.tool_calls) > 1:
         return "Что разберём сначала? Задай, пожалуйста, один вопрос."
     call = response.tool_calls[0] if response.tool_calls else None
-    if legacy_submission and (not call or call["name"] not in available):
+    if required and (not call or call["name"] not in available):
         return "Не удалось проверить или запустить код. Повтори запрос."
     if call and call["name"] not in available:
         return "Уточни, пожалуйста, что именно нужно разобрать."
     return call or response.text
-
-
-def _requested(s, name):
-    intents = s["classification"]["intents"]
-    if name == "get_solution":
-        return Intent.REQUEST_SOLUTION in intents
-    if name != "get_hint":
-        return False
-    last = s["calls"][-1] if s["calls"] else None
-    return bool(
-        Intent.REQUEST_HINT in intents
-        or last
-        and last["request"]["name"] == "review_code"
-        and last["result"].get("first_hint_available")
-    )
 
 
 class Tutor:
@@ -605,25 +499,25 @@ class Tutor:
         self, session_id, student_id, text, code="", topic="", *, problem="", attachment="", turn_id=None
     ):
         if not isinstance(text, str) or len(text) > MAX_MESSAGE_LENGTH:
-            raise ValueError(f"Пришли сообщение до {MAX_MESSAGE_LENGTH} символов.")
+            raise InputError(f"Пришли сообщение до {MAX_MESSAGE_LENGTH} символов.")
         if not all(isinstance(v, str) and len(v) <= MAX_CODE_LENGTH for v in (code, attachment)):
-            raise ValueError("Пришли код до 20 000 символов.")
+            raise InputError("Пришли код до 20 000 символов.")
         if attachment and (code or not attachment.strip() or "\0" in attachment):
-            raise ValueError("Прикрепи один непустой текстовый файл.")
+            raise InputError("Прикрепи один непустой текстовый файл.")
         if len(problem) > MAX_PROBLEM_LENGTH:
-            raise ValueError(f"Условие слишком длинное (лимит {MAX_PROBLEM_LENGTH} символов).")
+            raise InputError(f"Условие слишком длинное (лимит {MAX_PROBLEM_LENGTH} символов).")
         if not (text.strip() or attachment or code.strip() or topic.strip() or problem.strip()):
-            raise ValueError("Напиши сообщение или пришли код.")
+            raise InputError("Напиши сообщение или пришли код.")
         if not code.strip():
             code = ""
         if turn_id is not None and (not isinstance(turn_id, str) or not 1 <= len(turn_id) <= 128):
-            raise ValueError("Некорректный идентификатор сообщения.")
+            raise InputError("Некорректный идентификатор сообщения.")
         if topic and (not topic.strip() or len(topic) > 160 or code or attachment or text or problem):
-            raise ValueError("Для тренировки отправь только тему до 160 символов.")
+            raise InputError("Для тренировки отправь только тему до 160 символов.")
         config = {"configurable": {"thread_id": CHAT_PREFIX + session_id}}
         previous = self.graph.get_state(config)
         if previous.values and previous.values.get("flow_version") != 2:
-            raise ValueError("Этот чат создан до обновления. Начни новый чат.")
+            raise InputError("Этот чат создан до обновления. Начни новый чат.")
         data = {
             "flow_version": 2,
             "student_id": student_id,
@@ -646,7 +540,7 @@ class Tutor:
         if replay and any(
             previous.values.get(k, "") != data[k] for k in ("text", "attachment", "code", "topic", "problem")
         ):
-            raise ValueError("Сообщение с таким идентификатором уже существует.")
+            raise InputError("Сообщение с таким идентификатором уже существует.")
         if replay and not previous.next:
             result = previous.values
         else:
@@ -681,8 +575,13 @@ class Tutor:
 
                     if not isinstance(exc, OpenAIError):
                         raise
-                    raise RuntimeError("Не удалось получить ответ от модели. Повтори сообщение.") from None
-                trace.reply(result["reply"], stage=result.get("stage", ""), hints=result.get("hints", 0))
+                    raise ServiceError("Не удалось получить ответ от модели. Повтори сообщение.") from None
+                trace.reply(
+                    result["reply"],
+                    stage=result.get("stage", ""),
+                    hints=result.get("hints", 0),
+                    tools=[call["request"]["name"] for call in result.get("calls", [])],
+                )
         prompt = {"type": "agent_reply", "message": result["reply"]}
         return {
             "session_id": session_id,
@@ -732,7 +631,7 @@ class Tutor:
                 ]
             ).text.strip()
             if not summary:
-                raise RuntimeError("Не удалось сохранить контекст беседы.")
+                raise ServiceError("Не удалось сохранить контекст беседы.")
         return {"history": history[-keep:], "summary": summary[:2000]}
 
     def model(self, s):
@@ -889,27 +788,15 @@ class Tutor:
                 },
             )["result"]
             updates = {"published": result["next_question"]} if isinstance(self.llm, DemoMentor) else {}
-            kind = {
-                "self_report": "self_report",
-                "misconception": "reported_misconception",
-                "partial": "partial_understanding",
-                "demonstrated": "demonstrated_understanding",
-            }.get(result["result"])
-            if kind and result["quote"].strip() and result["quote"] in text:
-                updates["pending_evidence"] = {
-                    "type": kind,
-                    "concept": result["concept"],
-                    "observation": result["evidence"],
-                    "grade": result["result"],
-                }
+            if evidence := answer_evidence(result, text):
+                updates["pending_evidence"] = evidence
         else:
-            requested = _requested(s, name)
             args = tool.model_dump()
             if name == "review_code":
                 args["problem"] = s["problem"] or tool.problem.strip()
                 if tool.different_task and s.get("task") and not (s["code"] and args["problem"]):
                     return {"published": "Пришли условие другой задачи вместе с кодом, чтобы я проверил его."}
-            updates = self.flows.exercise(s, name, args, requested)
+            updates = self.flows.exercise(s, name, args, requested(s, name))
             if name in {"review_code", "pick_task"} and "lesson" in updates:
                 updates["last_run_code"] = ""
             if "refusal" in updates:
@@ -918,17 +805,7 @@ class Tutor:
             else:
                 result = updates["published"]
             if name == "review_code" and not result:
-                evidence = updates["pending_evidence"]
-                grade = evidence.get("grade", "insufficient")
-                result = {
-                    "grade": grade,
-                    **{k: evidence[k] for k in ("corrected_concept", "correction") if k in evidence},
-                    "first_hint_available": (
-                        grade in {"incorrect", "partial"}
-                        and updates["hints"] == 0
-                        and permits_hint(s["classification"]["restrictions"])
-                    ),
-                }
+                result = review_result(updates, s["classification"]["restrictions"])
         return {**updates, "calls": [*s["calls"], {"request": call, "result": result}]}
 
     def commit_profile(self, s):

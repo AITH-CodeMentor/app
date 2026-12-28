@@ -1,5 +1,6 @@
 """This test needs no LangGraph package: checks the exported diagram transcription."""
 import ast
+import csv
 from pathlib import Path
 
 SOURCE = Path(__file__).parents[1] / "src/code_mentor/graph.py"
@@ -40,3 +41,11 @@ def test_all_original_boxes_have_one_node_and_no_unknown_endpoints():
     ]
     for arrow in expected_special:
         assert arrow in edges
+
+
+def test_every_transition_and_caption_matches_the_transcription():
+    with (SOURCE.parents[2] / "docs/edges.csv").open(encoding="utf-8-sig", newline="") as file:
+        rows = csv.DictReader(file)
+        expected = [(row["from"], row["to"], row["label"]) for row in rows]
+    assert len(expected) == 41
+    assert sorted(_constant("EDGE_SPEC")) == sorted(expected)

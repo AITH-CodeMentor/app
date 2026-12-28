@@ -162,6 +162,7 @@ class OpenAIMentor:
         *,
         max_tokens: int | None = None,
         chatgpt: bool = False,
+        api_key: str | None = None,
     ):
         if chatgpt:
             from .chatgpt import chat_model
@@ -173,6 +174,8 @@ class OpenAIMentor:
         from langchain_openai import ChatOpenAI
 
         options = {} if max_tokens is None else {"max_tokens": max_tokens}
+        if api_key is not None:
+            options["api_key"] = api_key
         self.model = ChatOpenAI(model=model, temperature=0, **options)
         self.judge_model = ChatOpenAI(model=judge_model or model, temperature=0, **options)
 

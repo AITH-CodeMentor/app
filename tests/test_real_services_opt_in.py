@@ -21,7 +21,7 @@ def live_mentor():
     _live_required()
     pytest.importorskip("langchain_openai")
     from code_mentor.service import auth_mode, real_mentor
-    if auth_mode(os.environ) == "api" and not os.getenv("OPENAI_API_KEY"):
+    if auth_mode(os.environ) == "api" and not (os.getenv("OPENAI_API_KEY") or os.getenv("OPENAI_API_KEY_FILE")):
         pytest.skip("No real model configured")
     return real_mentor()
 

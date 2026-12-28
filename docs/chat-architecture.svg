@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 432" width="1000" height="432" role="img" aria-labelledby="title description">
+  <title id="title">Code Mentor · One web chat turn in LangGraph</title>
+  <desc id="description">FastAPI sends each message to classify_intent. Blocked, unclear or failed requests end the turn. Otherwise compact summarizes older messages and the model replies or calls one of seven tools. Results return to compact, passing through commit_profile only when there is new evidence.</desc>
+  <!-- English adaptation of https://miro.com/app/board/uXjVEMarPxs=/?moveToWidget=3458764694344186743 -->
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 8 4 0 8Z" fill="#36564b"/>
+    </marker>
+    <style>
+      text { font: 16px Arial, sans-serif; text-anchor: middle; fill: #314d43 }
+      .name { font: bold 18px 'Courier New', monospace; fill: #15382b }
+      .endpoint { font: bold 19px Arial, sans-serif; fill: #fffaf5 }
+      .light { fill: #d3efdc }
+      .edge { stroke: #36564b; stroke-width: 2; fill: none; marker-end: url(#arrow) }
+      .tool { font: bold 17px 'Courier New', monospace; fill: #43366b }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="998" height="430" rx="18" fill="#fffaf5" stroke="#dacac0"/>
+
+  <!-- Entry, intent classification and the model's decision -->
+  <path class="edge" stroke-dasharray="6 4" d="M284 59V36Q284 26 294 26H892Q902 26 902 36V57"/>
+  <rect x="435" y="12" width="316" height="26" fill="#fffaf5"/>
+  <text x="593" y="31">Blocked, unclear or failed request</text>
+  <path class="edge" d="M150 94H181"/>
+  <path class="edge" d="M386 94H419"/>
+  <path class="edge" d="M590 94H623"/>
+  <path class="edge" d="M790 94H823"/>
+
+  <rect x="24" y="59" width="126" height="70" rx="12" fill="#1d4533"/>
+  <text x="87" y="89" class="endpoint">Web chat</text>
+  <text x="87" y="112" class="light">FastAPI</text>
+  <rect x="183" y="59" width="203" height="70" rx="12" fill="#ffedac" stroke="#c49d3c"/>
+  <text x="284" y="89" class="name">classify_intent</text>
+  <text x="284" y="112">Local guard + LLM</text>
+  <rect x="421" y="59" width="169" height="70" rx="12" fill="#d9eff6" stroke="#7ab5cb"/>
+  <text x="505" y="89" class="name">compact</text>
+  <text x="505" y="112">Summarize chat</text>
+  <rect x="625" y="59" width="165" height="70" rx="12" fill="#ffedac" stroke="#c49d3c"/>
+  <text x="708" y="89" class="name">model</text>
+  <text x="708" y="112">Reply or call?</text>
+  <rect x="825" y="59" width="151" height="70" rx="12" fill="#1d4533"/>
+  <text x="900" y="89" class="endpoint">Reply</text>
+  <text x="900" y="112" class="light">End of turn</text>
+
+  <!-- Both paths back to the model reuse the same intent. -->
+  <path class="edge" d="M708 129V255"/>
+  <text x="756" y="198">Tool call</text>
+  <path class="edge" d="M546 257V131"/>
+  <text x="603" y="198">No evidence</text>
+  <path class="edge" d="M284 257V217"/>
+  <text x="218" y="242">New evidence</text>
+  <path class="edge" d="M386 184H456Q466 184 466 174V131"/>
+  <rect x="183" y="153" width="203" height="62" rx="12" fill="#c6efdf" stroke="#69ad94"/>
+  <text x="284" y="179" class="name">commit_profile</text>
+  <text x="284" y="201">Validate + save in SQLite</text>
+
+  <!-- Seven independent tool subgraphs -->
+  <rect x="24" y="257" width="952" height="151" rx="12" fill="#f3effc" stroke="#a99bce"/>
+  <path d="M36 257H262V332H24V269Q24 257 36 257Z" fill="#51417b"/>
+  <path d="M262 333V408M500 257V408M738 257V408M24 332H976" stroke="#d7cdeb"/>
+  <text x="143" y="289" class="name" style="fill:white">tools</text>
+  <text x="143" y="312" style="fill:white">One subgraph per call</text>
+  <text x="381" y="289" class="tool">get_user_profile</text>
+  <text x="381" y="312">Read past observations</text>
+  <text x="619" y="289" class="tool">grade_user_topic</text>
+  <text x="619" y="312">Assess an explanation</text>
+  <text x="857" y="289" class="tool">pick_task</text>
+  <text x="857" y="312">Search LeetCode via MCP</text>
+  <text x="143" y="365" class="tool">review_code</text>
+  <text x="143" y="388">Python AST + LLM</text>
+  <text x="381" y="365" class="tool">get_hint</text>
+  <text x="381" y="388">Check for solution leaks</text>
+  <text x="619" y="365" class="tool">get_solution</text>
+  <text x="619" y="388">3 hints + explicit request</text>
+  <text x="857" y="365" class="tool">run_code</text>
+  <text x="857" y="388">Optional Docker runner</text>
+</svg>

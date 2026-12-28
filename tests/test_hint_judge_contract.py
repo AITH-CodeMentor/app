@@ -94,6 +94,7 @@ def test_second_judge_rejection_fails_closed(simulator):
     result = _node(simulator, judge)(_state(level=3))
     assert result["hint_text"] == safe_fallback(3)
     assert result["hint_review"]["used_fallback"] is True
+    assert result["hint_candidate"] == ""
     assert len(result["hint_review"]["checks"]) == 2
     assert "Увеличь" not in str(result["events"])
 

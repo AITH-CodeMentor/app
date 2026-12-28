@@ -1,0 +1,18 @@
+# Use only with compose.live.yml. Keep unrelated clients' endpoints out of this stack.
+x-api-key: &api-key
+  environment:
+    CODE_MENTOR_AUTH: api
+    OPENAI_API_KEY_FILE: /run/secrets/openai_api_key
+    OPENAI_API_BASE: ${CODE_MENTOR_API_BASE:-https://api.openai.com/v1}
+    OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1-mini}
+    OPENAI_JUDGE_MODEL: ${OPENAI_JUDGE_MODEL:-}
+    OPENAI_MAX_TOKENS: ${OPENAI_MAX_TOKENS:-}
+  secrets: [openai_api_key]
+
+services:
+  api: *api-key
+  tests: *api-key
+
+secrets:
+  openai_api_key:
+    file: ./.secrets/openai_api_key

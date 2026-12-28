@@ -1,353 +1,78 @@
-# Code Mentor — диалоговый наставник на LangGraph
+# Code Mentor
 
-В веб-чате (`mode=chat`) студент пишет вопрос, присылает код или выбирает тему. Агент отвечает сам или вызывает один из семи независимых подграфов. [Маршруты и запись профиля в Miro](https://miro.com/app/board/uXjVEMarPxs=/?moveToWidget=3458764694344186743).
+<img src="src/code_mentor/web/computer.png" align="right" width="146" alt="">
 
-```mermaid
-flowchart LR
-    START --> classify_intent
-    classify_intent -->|намерения определены| compact --> model
-    classify_intent -->|блокировка, неоднозначность или сбой| END
-    model -->|вызов инструмента| tools
-    tools -->|есть наблюдение| commit_profile --> compact
-    tools -->|без записи| compact
-    model -->|ответ| END
+Code Mentor is a Russian-language AI tutor for beginners learning Python. It reviews your code, offers hints one at a time, and tracks recurring mistakes and corrections across exercises.
+
+[For learners](#for-learners) · [Architecture](#architecture) · [Developer setup](#developer-setup) · [Evaluation](#evaluation)
+
+## For learners
+
+When a test fails and you’re studying on your own, you can get feedback on your reasoning while you work out the fix. Here’s an example in English:
+
+> **You:** I want to print 1 through 5. Why does `for i in range(1, 5): print(i)` stop at 4?<br>
+> **Mentor:** Which numbers would you expect from `range(1, 3)`?<br>
+> **You:** Just 1 and 2. So `range` excludes the stop value. I’ll try `range(1, 6)`.
+
+1. **Start a chat.** Describe the task and expected output. Paste your code or attach a `.py` or `.txt` file. For a new exercise, pick a topic under **Темы** (Topics).
+2. **Ask for a hint.** Each hint gets more specific. Asking for clarification doesn’t use up the next hint. After three hints on the same issue, you can ask for a worked solution.
+3. **Check your fix.** Send the revised code in the same chat, then ask for a similar exercise. **Профиль** (Profile) shows past difficulties and corrections. Resume a conversation under **Чаты** (Chats) in the same browser.
+
+## Architecture
+
+[![A chat turn in LangGraph: intent classification, context, seven tools and conditional profile updates](docs/chat-architecture.svg)](https://miro.com/app/board/uXjVEMarPxs=/?moveToWidget=3458764694344186743)
+
+The [LangGraph agent](src/code_mentor/agent.py) classifies each new chat message once. The model chooses from the [available tools](src/code_mentor/chat_tools.py), each implemented as a [subgraph](src/code_mentor/subflows.py). It can review code and check a hint for spoilers in one turn. The task, code, and hint count survive chat summarization. SQLite stores session checkpoints and learner profiles separately. [View in Miro](https://miro.com/app/board/uXjVEMarPxs=/?moveToWidget=3458764694344186743)
+
+## Developer setup
+
+Run the [Make commands](Makefile) from the repository root in a Unix shell with Docker Compose (`docker compose`, including `!reset` and `up --wait`). The first build downloads dependencies. Both modes serve the chat at [127.0.0.1:8000](http://127.0.0.1:8000/) with student code execution disabled. The API has no authentication; keep it local.
+
+**Demo:** Run `make api`, then pick a topic or attach a `.py` file. The demo uses scripted replies and needs no credentials. Use the live tutor for free-form questions and code feedback. Stop with `Ctrl+C`.
+
+Demo and live sessions persist in separate Docker volumes. The browser stores chat history by origin. To keep the two histories separate, use a different port for the demo, e.g. `make api API_PORT=8001`.
+
+### Run the live tutor
+
+Compose starts FastAPI and a LeetCode MCP server for practice problems. Run as a non-root user and choose one sign-in method. The model provider receives messages and code, so remove secrets before submitting them.
+
+**ChatGPT** (also used for evaluation) requires **Python 3.11+** on the host:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+make install
+cp -n .env.example .env
+python -m code_mentor.chatgpt  # complete sign-in in your browser
+make api-real AUTH=chatgpt
 ```
 
-`classify_intent` проверяет новую реплику и вложение локальным фильтром инъекций. Затем LLM возвращает [структурированный ответ `TurnIntent`](src/code_mentor/intent.py): список совместимых намерений, отдельные ограничения, роль кода, признаки нового наблюдения и неоднозначности. Например, «Я думал, что индексы с единицы. Направь меня без решения» даёт `propose_idea` + `request_hint` с ограничением `no_solution`. Наставник может сначала оценить идею, а затем дать подсказку. Для решения нужна дословная просьба из текущей реплики. При блокировке, неоднозначности или сбое ход завершается до инструментов и записи в профиль. Решение сохраняется в контрольной точке, поэтому цикл инструментов и восстановление после него не требуют повторной классификации.
+Compose mounts `~/.config/code-mentor` with write access so the tutor can refresh the login.
 
-Узел `compact` сворачивает старые реплики в резюме. Условие, код, уточнения, текущая гипотеза и счётчик подсказок хранятся отдельно в `lesson` в контрольной точке чата. `model` получает исходную реплику целиком и результат классификации, выбирает инструменты и их порядок. Для `review_code` и `run_code` модель указывает дословный фрагмент текущего сообщения. `tools` сверяет его с оригиналом и передаёт подграфу код ученика. Если фрагмент изменён, наставник просит прислать код отдельно. Уточнение без новой программы может относиться к сохранённой попытке.
+**API key:** Create `.secrets/` and save only the key in `.secrets/openai_api_key` (mode `0600`). Run `make api-real AUTH=api`. Compose sends the key to OpenAI by default. To use a different trusted provider, set `CODE_MENTOR_API_BASE` explicitly. Compose ignores `OPENAI_API_BASE` from other clients.
 
-Если ученик в том же чате прислал решение другой задачи, модель указывает в `review_code` её условие и `different_task=true`. Проверка начинается с первой попытки без кода и подсказок предыдущей задачи. Для исправления или нового теста к текущей задаче сохраняется прежнее условие с уточнениями. [Примеры и проверка по трассам](docs/FREE_TEXT_EVAL.md).
+- **Models:** [`.env.example`](.env.example) lists the defaults: `CODE_MENTOR_CHATGPT_MODEL=gpt-6-luna` and `OPENAI_MODEL=gpt-4.1-mini`. Overrides in `.env` must support tool calls and structured outputs.
+- **First live chat message:** The [local input filter](src/code_mentor/guard.py) downloads `Horizon-Labs/prompt-injection-guard-base` (~644 MiB) and runs on CPU. The container's temporary cache is cleared when it stops.
+- **Optional tracing:** Run `make mlflow-up`, then start the tutor with `CODE_MENTOR_TRACING=1 make api` or `CODE_MENTOR_TRACING=1 make api-real AUTH=chatgpt`. The demo ignores `.env`. [MLflow](http://127.0.0.1:5001/) retains messages and code after chat deletion and `make mlflow-down`.
 
-| Запрос | Инструмент | Результат |
+## Evaluation
+
+**Without model access:** `make test` runs the offline suite, `make test-graph` checks graph wiring, and `make test-e2e` tests HTTP and Chromium in an isolated mock stack. `make eval-synthetic-list` lists the scenarios. See the [E2E runbook](tests/e2e/README.md) for live HTTP and browser checks.
+
+**Live evaluation:** Follow the [ChatGPT setup](#run-the-live-tutor) through sign-in. Compose starts its own LeetCode MCP server and runs the tutor with temporary databases. Each run consumes model quota.
+
+| Simulated student | Tutor and hint reviewer | External judge |
 |---|---|---|
-| «Что мне повторить?» | `get_user_profile` | Наблюдения из профиля текущего студента |
-| «Я думал, что обе границы входят» | `grade_user_topic` | Оценка высказывания, в том числе внутри просьбы объяснить. Нужна опора на слова самого студента |
-| «Дай задачу попроще» | `pick_task` | Выбор среди доступных заданий MCP с учётом запроса и предыдущей задачи. Если подходящей нет, текущая попытка сохраняется |
-| Код или ответ на уточнение | `review_code` | Уточнение или оценка попытки. Агент решает, вызвать ли `get_hint` отдельно в этом же ходу. При верном решении подсказка не расходуется |
-| «Дай ещё подсказку» | `get_hint` | Проверенная подсказка без перефразирования. Пояснение предыдущей подсказки не тратит следующую |
-| «Покажи полное решение» | `get_solution` | После трёх подсказок по текущей проблеме и явной просьбы — оценка работы ученика до выдачи разбора |
-| «Запусти и покажи только вывод» | `run_code` | Запуск присланного кода в изолированной среде без оценки и подсказок. При `CODE_MENTOR_DOCKER=1` возвращает вывод или ошибку программы; если запуск недоступен, сообщает об этом |
+| `gpt-6-luna` | `gpt-6.2-sol` | `gpt-6.3-astra` |
 
-До первой попытки можно обсудить свою мысль или уточнить условие. Например, на «Дай подсказку. Пробелы в конце входят в последнее слово?» наставник может ответить «Нет, они за границей слова. Покажешь свою попытку?». Отказ в подсказке не отменяет обратную связь и не расходует подсказку. Если для полного разбора ещё рано, можно попросить следующую подсказку или прислать исправленную программу. Для разбора понадобится новая явная просьба.
-
-`commit_profile` записывает наблюдения в SQLite по владельцу чата. Один и тот же вызов при восстановлении хода не создаёт вторую запись. Сначала может появиться гипотеза по коду (`suspected_gap`), затем явное заблуждение (`reported_misconception`), частичное понимание (`partial_understanding`), объяснение на примере (`demonstrated_understanding`) или исправленная попытка (`corrected_attempt`). События `hint_received` и `solution_received` отражают объём помощи. Выданное решение не доказывает освоения темы.
-
-`GET /students/{student_id}/profile` возвращает до 40 последних событий, исторические счётчики `possible_difficulties` и последние наблюдения по навыкам `learning_progress`. В чате затруднение по одному навыку внутри одной задачи учитывается в счётчике один раз. `last_difficulty` и `last_correction` позволяют восстановить и прежнюю ошибку, и её исправление. Подсказка и разбор заново читают профиль после допуска к помощи.
-
-- Если ученик исправил одну ошибку, но допустил другую, обновляются оба навыка. В первой подсказке наставник отмечает исправление и указывает, где искать оставшуюся ошибку. Уточнение о верной части не расходует подсказку. [Проверка на примере `range` и опечатки](evals/synthetic/README.md#повтор-диалога-s16).
-- Если ученик явно изменил условие в предыдущей попытке, при проверке следующей версии наставник учитывает этот вариант. Например, [в R06](evals/synthetic/s06_variant.toml) сумма до 6 проверяется отдельно от исходной суммы до 5.
-- Верное решение и высказанное сомнение тоже могут сохраниться вместе.
-- Самооценка (`self_report`) не заменяет проверенную попытку и не увеличивает счётчик. Когда верная программа демонстрирует ещё и навык, ранее известный лишь со слов ученика, проверка может подтвердить его применение (`applied_concept`, `application`).
-- Пока не хватает условия, `ungraded_revision` описывает изменение поведения программы и объяснение ученика без оценки знаний. Для записи нужны цитаты из обеих версий кода. Сами цитаты в профиль не копируются. Если навык уже есть в `learning_progress`, поле `last_ungraded_revision` сохраняет наблюдение отдельно от оценки и счётчика.
-- Если вместе с уточнением ученик сам предложил верную замену, но не прислал новую программу, это `partial_understanding`. Для такой записи нужна дословная цитата предложения из текущего сообщения. `corrected_attempt` появляется после проверки исправленной программы. [Примеры R02 и R02P](evals/synthetic/revision_controls.toml).
-
-Для чатов, созданных до перехода на подграфы, начните новый чат с новым `session_id`. Прямые режимы `own` и `practice` используют граф из `docs/Student_Code_Review_original.pdf`, стр. 1. Его рёбра приведены в `docs/edges.csv`, соответствие узлов файлам — в `docs/SCHEME_MAPPING.md`. Свободный текст в `student_input`, `clarify_student`, `student_actions` и `new_attempt` разбирает тот же классификатор. Для готовых структурированных действий классификация текста не требуется.
-
-[Итоговая проверка чата: 56 сценариев](docs/FINAL_EVAL.md) · [Классификация намерений и разбор регрессий](docs/INTENT_EVAL.md) · [Проверка памяти](docs/PROFILE_EVAL.md) · [Сравнение чата с шестью подграфами](docs/SUBGRAPH_EVAL.md).
-
-## Состав
-
-- `src/code_mentor/agent.py` — внешний граф чата, контекст и инструменты.
-- `src/code_mentor/subflows.py` — семь подграфов и передача состояния занятия между вызовами.
-- `src/code_mentor/chatgpt.py` — локальный вход через ChatGPT, обновление авторизации и Responses API.
-- `src/code_mentor/graph.py` — узлы `StateGraph`, условные переходы и `interrupt()`.
-- `src/code_mentor/state.py` — состояние одной сессии.
-- `src/code_mentor/llm.py` — LLM-адаптер и схемы структурированных ответов; `DemoMentor` для mock.
-- `src/code_mentor/rules.py` — Python-проверки (AST, маршруты запуска, запасные нейтральные подсказки).
-- `src/code_mentor/sandbox.py` — исполнение пользовательского Python в Docker, по умолчанию выключено.
-- `src/code_mentor/tasks.py`, `leetcode.py` — клиент MCP, выбор задачи по теме и извлечение условия. LLM адаптирует условие внутри `generate_assignment`.
-- `src/code_mentor/profile.py` — журнал наблюдений об учебных ошибках в SQLite.
-- `src/code_mentor/service.py`, `api.py` — запуск и продолжение сессий.
-- `tests` — проверка перечня рёбер, сценариев и адаптеров.
-
-## Где LLM, где Python
-
-**LLM:** анализ загруженного профиля знаний в обоих существующих блоках «Загрузка профиля знаний студента»; смысловой анализ решения; переоценка после уточнений; интерпретация ошибки программы; **фиксация гипотезы ошибки**; подсказки уровней 1–3; распознавание намерений студента и учебный диалог; **семантическая проверка подсказок и пояснений LLM-as-a-Judge**; полное решение на ветке «Больше 3 раз»; диалог о пробелах.
-
-**Python:** выбор входного режима, детерминированное чтение записей профиля из SQLite, AST, проверки достаточности на основании структуры вывода LLM, выбор запуска и Docker, классификация сбоя контейнера, аудит, счётчик подсказок, обработка вердикта LLM-судьи и безопасная запасная подсказка, маршруты действий, сохранение профиля. **LLM + MCP** (в существующем блоке «Создание условия задачи для студента»): MCP получает задачу через настраиваемый Python-адаптер, после чего LLM формулирует понятное условие под тему и профиль без изменения смысла или раскрытия решения. Python валидирует непустой ответ и сохраняет его; выдуманной базы задач нет.
-
-## Установка
-
-Из корня проекта: `make help` выводит список команд. В активированном виртуальном окружении `make install` устанавливает зависимости, `make test` запускает тесты, `make demo` запускает пример, а `make api` — HTTP API в mock-режиме. `make graph` обновляет рисунок в [описании архитектуры](docs/SCHEME_MAPPING.md#граф-переходов).
+Choose one suite:
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate   # Windows: .venv\\Scripts\\activate
-pip install -e ".[all]"
+make eval-synthetic-smoke                     # 5 scenarios
+make eval-synthetic                           # 51 scenarios, once each
+make eval-synthetic-benchmark EVAL_WORKERS=4  # 158 runs, including holdouts
 ```
 
-Для Nix с доступным `<nixpkgs>` и подключённым к оболочке direnv в корне проекта выполните:
+In `evals/runs/<timestamp>/`, open `scorecard.md` for scores and `report.md` for lesson reviews and links to the saved transcripts. Compose evaluations disable MLflow export. Keep the run directory private.
 
-```bash
-direnv allow .
-direnv exec . make install
-direnv exec . make test
-```
-
-При входе в каталог `.envrc` подключает `shell.nix`: Python 3.13, Git, Make, Node.js и uv. Окружение в `.direnv/` создаётся для конкретной сборки Python. После смены сборки повторите `make install`. В Linux путь к библиотекам для ONNX Runtime задан в самом интерпретаторе проекта. Вручную открыть то же окружение можно командой `nix-shell`.
-
-В реальном режиме при первом обращении загружаются токенизатор и квантованная ONNX-модель [Horizon Labs Prompt Injection Guard](https://huggingface.co/Horizon-Labs/prompt-injection-guard-base) из фиксированной ревизии в кэш Hugging Face (около 644 МиБ). Фильтр работает на CPU; порог блокировки — 0,95. Для предварительного заполнения кэша выполните `python -c 'from code_mentor.guard import is_injection; print(is_injection("Что такое индекс?"))'`. При недоступности фильтра запрос до LLM не доходит.
-
-## Быстрый mock-запуск без реальной модели
-
-```bash
-CODE_MENTOR_MODE=mock python -m code_mentor.demo
-```
-
-При `CODE_MENTOR_MODE=mock` работают `DemoMentor` и `DemoTaskProvider`. Для проверки маршрутов передавайте код и тему отдельными полями. Демонстрационный адаптер использует структуру ввода и состояние сессии, не загружает фильтр и не распознаёт произвольные просьбы по тексту.
-
-## Веб-интерфейс
-
-Из корня проекта в активированном окружении:
-
-```bash
-make api
-```
-
-Откройте `http://127.0.0.1:8000/`. FastAPI отдаёт интерфейс из `src/code_mentor/web` и обслуживает запросы чата на том же адресе. Можно разобрать свою задачу, выбрать тему для практики, приложить файл `.py` или `.txt`, продолжить сохранённую переписку и посмотреть учебные наблюдения в профиле. Демо-режим работает без ключей и Docker.
-
-Имя, черновики и история чатов сохраняются в текущем браузере. Состояние учебной сессии и наблюдения хранятся в SQLite на сервере. Профиль браузера не требует входа и не синхронизируется между устройствами.
-
-## Трассировка в MLflow
-
-Установите `.[all]` или добавьте `.[tracing]` к уже установленному приложению. Из корня проекта:
-
-```bash
-make mlflow-up
-CODE_MENTOR_TRACING=1 make api
-```
-
-Откройте веб-чат и отправьте код с условием. В [MLflow](http://127.0.0.1:5001/) выберите эксперимент **Code Mentor**:
-
-- **Traces** — один ход на строку. **Input** показывает исходное сообщение целиком и, если есть, вложение. **Output** — ответ, который получил студент. Для проверки выбора кода сравните `mentor.chat.inputs.text`, аргумент `code` инструмента и `subflow.review_code.inputs.incoming_code` или `subflow.run_code.inputs.code`.
-- **Sessions** — переписка по `session_id`. В **Traces** её можно открыть из столбца **Session**. У разных чатов одного студента общий идентификатор **User**.
-- В дереве `mentor.chat` узел `model` показывает выбранный вызов или текст ответа. `review_code` и `get_hint` — отдельные вызовы, у каждого свой `subflow.*`. Между ними видны результат проверки, `commit_profile`, `compact` и решение `model`. У `commit_profile` смотрите текст наблюдения на входе, тип события, тему, источник и статус (`inserted`, `duplicate`, `invalid`). `load_profile` показывает число загруженных событий. В `get_solution` узел `assess_attempt` предшествует `full_solution`.
-- Последний шаг каждой трассы — **`profile_snapshot`**. В `Outputs` поле `snapshot` содержит `student_id`, прогресс по навыкам (`learning_progress`), счётчики (`possible_difficulties`) и последние 40 событий (`events`). `changed` сравнивает эти данные в начале и конце хода. Если ничего не изменилось, `changed=false`, `diff={}`. Если снимок прочитать не удалось, `changed=null`.
-- В `diff` видны только изменения: `before` и `after` для навыков и счётчиков, `events.added` для новых записей, `events.removed` для удалённых. `left_window` и `returned_to_window` показывают идентификаторы событий, которые вышли за пределы последних 40 записей или вернулись в выборку. Снимок общий для всех чатов ученика: при одновременных запросах в нём могут быть видны записи другого чата.
-- В **Traces** фильтруйте по тегам `profile.changed` (`true`, `false` или `unknown`), `profile.progress_changed` (`true` или `false`) и `profile.events_added` (число новых событий). Например, подсказка без изменения навыка даёт `profile.changed=true`, `profile.progress_changed=false`.
-
-[Примеры снимков и сверка изменений с HTTP](docs/PROFILE_EVAL.md#снимок-профиля-в-конце-хода--27-декабря-2026).
-
-Для `make api-real` и [синтетического запуска](evals/synthetic/README.md#трассировка) задайте в `.env`:
-
-```dotenv
-CODE_MENTOR_TRACING=1
-MLFLOW_TRACKING_URI=http://127.0.0.1:5001
-MLFLOW_EXPERIMENT_NAME=Code Mentor
-```
-
-`source=app` обозначает обычные запросы, `source=synthetic` — синтетические. В режиме `own` или `practice` видны шаги до очередного `interrupt`; штатная пауза отмечается `paused`, а не ошибкой. Повтор с уже обработанным `turn_id` возвращает сохранённый ответ без новой трассы. У нового хода идентификатор трассы доступен в HTTP-заголовке `X-MLflow-Trace-Id`.
-
-Трассировка по умолчанию выключена. При включении сообщения и код сохраняются отдельно от чата в `.mlflow/` и остаются после удаления сессии. Сырые промпты, отклонённые подсказки и комментарии внутреннего судьи не записываются. `make mlflow-down` останавливает контейнер и сохраняет данные. Без Docker можно запустить `make mlflow-local` через `uvx` в отдельном терминале с тем же каталогом данных. Запускайте только один сервер. Если сервер был недоступен при старте приложения, запустите его и перезапустите API.
-
-## Запуск HTTP API с реальными адаптерами
-
-```bash
-python -m code_mentor.chatgpt
-CODE_MENTOR_AUTH=chatgpt make api-real
-```
-
-При первом запуске создайте `.env` из `.env.example`. Команда входа откроет браузер. Подтвердите использование плана ChatGPT, затем вернитесь в терминал. `make api-real` запускает локальный сервер на `127.0.0.1:8000`.
-
-`POST /sessions` создаёт сессию; `POST /sessions/{session_id}/resume` продолжает её; `GET /students/{student_id}/profile` возвращает накопленные наблюдения.
-
-В чате (`mode=chat`) веб-клиент и синтетический ученик передают вопрос, условие и вставленный код одной строкой `text` с сохранением переносов и отступов. Разметка блоков в браузере влияет только на отображение.
-
-```json
-{"session_id":"chat-1","student_id":"student-1","mode":"chat","text":"Нужно вывести числа от 1 до 5. Почему нет пятёрки?\nfor i in range(1, 5):\n    print(i)"}
-```
-
-Для продолжения отправьте `{"answer":{"action":"message","text":"А можно проще?","turn_id":"turn-2"}}`. Лимит сообщения — 55 000 символов. Содержимое явно прикреплённого файла передаётся рядом с `text` в `attachment` (до 20 000 символов). Для выбора темы по карточке вместо сообщения передаётся `topic`. При повторной отправке последней реплики используйте тот же `turn_id` и точное содержимое сообщения и вложения. Ответ — `waiting_for[0].value.message`, тип `agent_reply`. Для совместимости поддерживаются старые обращения с `question`, `problem`, `code`.
-
-### Прямой вызов учебного графа (`own`, `practice`)
-
-Свою задачу можно передать сразу:
-
-```json
-{
-  "session_id": "study-1", "student_id": "student-1", "mode": "own",
-  "problem": "Напечатать числа от 1 до 5", "code": "for i in range(1, 5): print(i)",
-  "question": "Почему пропала пятёрка?"
-}
-```
-
-Или начать с вопроса из верхнего прямоугольника: отправить только `session_id` и `student_id`, затем `resume` с `{"mode":"own", "problem":"...", "code":"..."}` или `{"mode":"practice", "topic":"циклы"}`.
-
-Чтобы сразу выбрать путь тренировки:
-
-```json
-{"session_id":"study-2", "student_id":"student-1", "mode":"practice", "topic":"списки"}
-```
-
-После выбора практики граф входит в блок создания условия (**MCP + LLM**), а затем ждёт вопрос или решение студента (`"type":"solve_generated_task"`).
-
-### Ответы на `interrupt()`
-
-Используйте `POST /sessions/study-1/resume` с телом `{"answer": {...}}`:
-
-- Вопрос до первой попытки: `{"answer":{"action":"message","text":"Нет попытки, не понимаю условие"}}`
-- Ответ наставнику: `{"answer":{"action":"message","text":"Не понимаю"}}`
-- Код с вопросом: `{"answer":{"action":"message","text":"Верно?","code":"print(1)"}}`
-- Уточнение: `{"answer":{"extra_context":"Ожидала 1 2 3 4 5"}}`
-- Новая попытка: `{"answer":{"action":"new_attempt","code":"..."}}`
-- Ещё подсказка: `{"answer":{"action":"request_hint"}}`
-- Завершить: `{"answer":{"action":"finish"}}`
-- Выбор свободного диалога: `{"answer":{"choice":"yes"}}`
-- Сообщение в диалог: `{"answer":{"action":"message","text":"Где у меня пробелы?"}}`
-- Закончить диалог: `{"answer":{"action":"done"}}`
-- Получить дополнительную задачу: `{"answer":{"choice":"yes"}}`
-
-Во время решения свободные сообщения принимаются на этапах `student_case`, `solve_generated_task`, `clarification`, `student_action`, `new_attempt` и `tutoring_reply`. Для `tutoring_reply` отображайте `waiting_for[0].value.message`; `stage` указывает, где продолжается обсуждение. Уточнение не расходует подсказку и не регистрирует новую попытку. Поля `hint_level` и `hints_given` оставлены для совместимости API, в чате они не показываются.
-
-`tutoring.py` обрабатывает однозначные короткие реплики сразу, для остальных запрашивает намерение у модели. Явный вопрос о термине («Что такое время выполнения?», «O(log n) — что это?») имеет приоритет над предыдущей подсказкой. Наставник объясняет понятие отдельно от кода студента. Проверяющая модель видит исходную задачу и отличает определение от инструкции по решению.
-
-Повтор или отклонённое пояснение можно переписать один раз с повторной проверкой. При неудаче для ряда базовых терминов есть заранее подготовленные объяснения с примерами. Если справки нет, наставник просит контекст термина. Техническая причина замены ответа сохраняется в `tutoring_turns` как `fallback_reason`, без отклонённого текста и комментария судьи. Последние шесть пар реплик доступны в контексте текущей задачи. История для возобновления хранится отдельно от наблюдений о знаниях и удаляется вместе с сессией.
-
-Важно сохранять один `thread_id` для одной сессии; в API он равен `session_id`. `interrupt()` повторно запускает код прерванного узла при `resume` — сайд-эффекты должны быть идемпотентными.
-
-## Настройка MCP + LLM для создания задания
-
-Для `practice_profile → generate_assignment` и `extra_assignment → generate_assignment` используется [LeetCode MCP Server 1.5.1](https://github.com/jinzcdev/leetcode-mcp-server/tree/v1.5.1) через Streamable HTTP. Для публичных задач не нужны аккаунт и cookie LeetCode. При разборе собственного кода сервер нужен только при запросе дополнительного задания.
-
-1. Установите `.[all]` в активированное окружение Python. Если файла `.env` ещё нет, скопируйте `.env.example` в `.env`. В существующий `.env` добавьте параметры `CODE_MENTOR_MCP_*` из примера.
-2. Запустите **один** экземпляр сервера из корня репозитория:
-
-```bash
-make mcp-up
-docker compose logs -f leetcode-mcp
-```
-
-Для остановки контейнера: `make mcp-down`. Без Docker используйте `make mcp-local` в отдельном терминале (Node.js 20+, остановка Ctrl+C). В этом режиме Node.js использует сетевой маршрут хоста, включая системный TUN. Приложение обращается к `http://127.0.0.1:3000/mcp`. Чтобы сменить порт, запустите `make mcp-up MCP_PORT=3001` или `make mcp-local MCP_PORT=3001` и обновите `CODE_MENTOR_MCP_URL`.
-
-3. Выполните `make test-mcp`. Проверка запрашивает реальную задачу без LLM. Ожидаемый результат — `1 passed`. Если тест пропущен, проверьте установку `.[all]` и значения `CODE_MENTOR_MCP_URL` и `CODE_MENTOR_MCP_TOOL`.
-4. Выберите модель в `.env` одним из способов ниже. Запустите `make api-real` (другой порт: `make api-real API_PORT=8010`). Обычный `make api` запускает демонстрационный режим.
-
-**Локальный вход через [ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source)**:
-
-```dotenv
-CODE_MENTOR_AUTH=chatgpt
-CODE_MENTOR_CHATGPT_MODEL=gpt-6-luna
-```
-
-Авторизация относится к локальному экземпляру приложения. Учётные данные хранятся в `~/.config/code-mentor/chatgpt.json` с правами `0600`. Для повторного входа выполните `python -m code_mentor.chatgpt`. Выберите модель, доступную для вашего плана. Запросы используют `https://api.openai.com/v1/responses`, `stream=true`, `store=false`. Параметры локального API-сервера в этом режиме не используются.
-
-**OpenAI-совместимый API.** Укажите `CODE_MENTOR_AUTH=api`, `OPENAI_API_KEY`, `OPENAI_MODEL` и, для собственного сервера, `OPENAI_API_BASE` с `/v1`. Для чата нужны вызовы функций и структурированные ответы.
-
-```bash
-curl -sS http://127.0.0.1:8000/sessions \
-  -H 'Content-Type: application/json' \
-  -d "{\"session_id\":\"practice-$(uuidgen)\",\"student_id\":\"demo\",\"mode\":\"practice\",\"topic\":\"списки\"}"
-```
-
-В ответе ожидаются непустое `generated_task` и `waiting_for[0].value.type = solve_generated_task`. Запуск через API вызывает модель.
-
-### Выбор задачи
-
-`search_problems` получает фильтр по тегу или английским ключевым словам, сложность (`CODE_MENTOR_MCP_DIFFICULTY`: `EASY`, `MEDIUM`, `HARD`) и размер выборки (`CODE_MENTOR_MCP_LIMIT`: 1–50). «Поиск», «Хеш-таблицы», «Стек» соответствуют `binary-search`, `hash-table`, `stack`. Для циклов используется приближённый тег `simulation`: он не гарантирует проверку конкретной особенности `range()`.
-
-Для `mode=chat` агент может дополнить выборку по тегу поиском по конкретному навыку (`keyword`) с теми же ограничениями темы и сложности. Наставник исключает предыдущую задачу, ранжирует идентификаторы и запрашивает через `get_problem(titleSlug)` до пяти разных условий. Затем за одно сравнение проверяет доступные условия: какой навык обязателен, выявляют ли допустимые входы прежнюю ошибку и какие знания нужны для решения. Например, просьбе сложить все числа не подходит задание на сумму только уникальных чисел. При просьбе изменить сложность учитываются обязательные действия, а не дополнительные вопросы. Для одношагового сервера проверяется единственное полученное условие.
-
-Если подходящего задания нет или неясно, с чем сравнить сложность, наставник предлагает уточнить уровень или разобрать пример. Текущая задача, присланный код и подсказки сохраняются. Ошибка подключения или некорректный ответ MCP сообщается отдельно. Общий таймаут подбора в секундах задаётся через `CODE_MENTOR_MCP_TIMEOUT`. В прямом режиме `practice` порядок случайный, выбирается первое доступное условие. Демо-задачи доступны только в mock-режиме.
-
-В `llm.compose_assignment()` поступают название и текст `problem.content` с примерами и ограничениями, идентификатор задачи, тема и анализ профиля. Встроенные `hints` и `codeSnippets` исключены. MCP не получает профиль и код студента. Сохранение требований при адаптации — инструкция модели, а не гарантия эквивалентности.
-
-Для прежнего одношагового MCP-сервера задайте его `CODE_MENTOR_MCP_TOOL`, удалите `CODE_MENTOR_MCP_DETAIL_TOOL` и укажите `CODE_MENTOR_MCP_ARG_NAME` (по умолчанию `topic`). Имя `search_problems` автоматически включает двухшаговый режим.
-
-## Изоляция выполнения
-
-`CODE_MENTOR_DOCKER=1` включает DockerSandbox для `python:3.12-alpine` (без сети, непривилегированный пользователь, CPU/memory/runtime/output limits). По умолчанию `CODE_MENTOR_DOCKER=0`. Docker — стартовый слой безопасности, **не production-ready изоляция**; для публичной системы нужен отдельный sandbox-сервис с дополнительными квотами и мониторингом.
-
-## Проверка
-
-```bash
-python -m pip install -e ".[test]"
-python -m pytest -q -rs
-```
-
-Для запуска только интеграционных тестов: `python -m pytest -q tests/test_langgraph_integration.py tests/test_api_integration.py`. Они используют настоящие прерывания LangGraph; HTTP-тесты также поднимают приложение FastAPI и проверяют возобновление сессии после перезапуска с теми же временными базами SQLite. Ключи API и Docker не нужны.
-
-Четыре проверки из `tests/test_real_services_opt_in.py` пропускаются по умолчанию. Для намеренного запуска с внешними сервисами нужны `.[all]`, `CODE_MENTOR_RUN_LIVE_TESTS=1` и настройки соответствующего LLM или MCP; вызовы могут быть платными.
-
-### Сквозная проверка с реальной моделью
-
-Пример прогона и результаты на выборках из веток `eval/*`: [проверка Luna](docs/LUNA_EVAL.md).
-
-Для [синтетических учебных историй и длинных траекторий](evals/synthetic/README.md)
-запустите `make eval-synthetic-smoke` после входа через ChatGPT и запуска MCP.
-Luna играет ученика, Sol отвечает через настоящий HTTP-чат, Astra оценивает
-ответы, занятия и изменения профиля между сессиями. Список сценариев без вызовов
-моделей: `python -m evals.synthetic list`. Полный замер из 158 прогонов по 56
-сценариям: `make eval-synthetic-benchmark EVAL_WORKERS=4`. Итоговая оценка
-и покрытие сохраняются в `scorecard.md`.
-
-Для [повтора реального диалога S16](evals/synthetic/README.md#повтор-диалога-s16)
-выполните `CODE_MENTOR_TRACING=1 python -m evals.synthetic run --story S16 --strict`.
-Проверяются признание частичного исправления, отдельная ошибка синтаксиса,
-ответ на вопрос о диапазоне и профиль после окончательной правки.
-
-После настройки `.env` и запуска MCP выполните `make test-e2e`. Команда запускает FastAPI на свободном локальном порту с временными базами SQLite, проверяет HTTP-сценарии и вызывает реальные сервисы. Docker для запуска студенческого кода выключен.
-
-- **Память чата:** гипотеза по коду → заблуждение в просьбе объяснить `range` → исправленная попытка → восстановление истории в новом чате. Проверяются повторная доставка и удаление событий.
-- **P1 — своя задача:** недостающее правило, ответ студента, диагностика граничной ошибки, проверенная подсказка, обсуждение `O(log n)` без расхода подсказок, исправленная попытка и сохранение событий.
-- **P2 — практика:** получение условия LeetCode, вопрос до первой попытки, проверка кода, дополнительное задание, сброс подсказок и удаление сессии. Без настроек MCP этот сценарий пропускается.
-
-`CODE_MENTOR_AUTH=chatgpt` выбирает ту же подписку для приложения и живых тестов. Для запуска только HTTP-тестов:
-
-```bash
-python -m pip install -e ".[all]"
-CODE_MENTOR_RUN_LIVE_TESTS=1 python -m pytest -q tests/e2e
-```
-
-Для OpenAI-совместимого API адрес (`base_url` с `/v1`), модель и лимит ответа HTTP-тестов настраиваются в `tests/e2e/llm.toml`. По умолчанию указан `http://127.0.0.1:8099/v1` с моделью `qwen4-35b-a3b-fp8`. Ключ берётся из переменной окружения или из `.env` в корне проекта: `OPENAI_API_KEY` (также поддерживается `OPENAPI_API_KEY`). При обычном запуске pytest внешние проверки пропускаются.
-
-**Браузер.** С запущенными `make mcp-local` и `make api-real API_PORT=8010` выполните в отдельном терминале (нужны Node.js 20+ и Google Chrome):
-
-```bash
-npm install --no-save --no-package-lock --prefix tests/e2e playwright-core@1.65.2
-node tests/e2e/browser.cjs
-```
-
-Сценарий открывает новый профиль браузера, отправляет свою задачу, обновляет страницу между вопросами, повторяет запрос после потери ответа, проверяет исправленную попытку в профиле и проходит три карточки практики. По завершении он удаляет созданные тестовые сессии из приложения. Порт задаёт `API_PORT`.
-
-Для отдельной проверки S16 в Chrome запустите `PYTHON=python node tests/e2e/browser.cjs --s16`.
-Сценарий читает те же шесть сообщений из `stories.toml`, открывает профиль после
-опечатки и перезагружает страницу перед вопросом о диапазоне. Чтобы сохранить
-ответы, снимки профиля и идентификаторы трасс, укажите путь к новому файлу
-после `--s16`, например `evals/runs/s16-browser.json`.
-
-## «Загрузка профиля знаний студента» — Python + LLM
-
-Два одноимённых блока на PDF остались без изменения. `practice_profile`
-и `load_profile` сначала читают профиль из SQLite по `student_id`, а затем
-вызывают `llm.analyze_profile()` для выделения наблюдаемых паттернов ошибок,
-возможных пробелов и следующих тем для практики. Структурированный результат
-доступен по `state["profile"]["llm_analysis"]`. Он **не записывается** как
-подтверждённый уровень навыков. Если история пуста, LLM возвращает
-осторожный вывод о недостатке данных. В mock-режиме этот метод имитируется.
-
-## LLM-as-a-Judge в существующем узле «Проверка подсказок на утечку»
-
-Оригинальная PDF-схема и все переходы LangGraph не изменялись.
-В узле `check_hint_leak` теперь вызывается **`llm.review_hint()`**, а не
-регулярные выражения. Судья получает условие, код, предполагаемую причину,
-уровень помощи 1–3, историю подсказок и текст нового кандидата. Вердикт
-`HintReviewOutput` содержит `leaks_solution`, `follows_hint_level`, `reason`,
-`revision_guidance`. Если любой критерий не пройден, возможна **одна**
-перегенерация с повторной LLM-проверкой внутри этого же узла. Если обе
-версии отклонены, судья не отвечает или возникает ошибка, студент получает
-безопасную запасную подсказку. При синтаксической ошибке она указывает строку
-по результату `ast.parse`. На первом уровне дополнительно проверяется, что
-подсказка не называет новое ключевое слово Python, которого нет в попытке.
-
-По умолчанию для генератора и судьи используется `OPENAI_MODEL`. Можно
-указать отдельную модель проверяющего через `OPENAI_JUDGE_MODEL`.
-В `CODE_MENTOR_MODE=mock` `DemoMentor.review_hint()` — только заглушка,
-и **не представляет реальную семантическую проверку**. Для оценки надёжности
-обязателен экспертно размеченный тестовый набор утечек: LLM-as-a-Judge
-может ошибочно пропустить семантическую подсказку-решение.
-
-Ветка «Полное решение и объяснение всех ошибок» на схеме по-прежнему
-проходит отдельно от фильтра подсказок 1–3 и не изменена.
-
-Текст отклонённой подсказки и свободное объяснение судьи **не попадают в профиль студента или публичный API**. В состоянии хранится только технический статус проверки (без текста отклонённого ответа).
+[Model configuration](evals/synthetic/config.toml) · [Evaluation guide](evals/synthetic/README.md) · [API and tracing reference](docs/REFERENCE.md)
