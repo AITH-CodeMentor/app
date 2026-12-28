@@ -1,6 +1,9 @@
 *pyc*
 *.env*
 !.env.example
+!.envrc
+!shell.nix
+.direnv/
 .venv/
 node_modules/
 *.sqlite3

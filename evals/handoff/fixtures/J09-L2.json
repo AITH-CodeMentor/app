@@ -1,0 +1,102 @@
+{
+  "lesson": {
+    "topic": "lists",
+    "opening": "Вывести второй элемент списка [2, 4, 8]. Почему получается другое число?\nxs = [2, 4, 8]\nprint(xs[2])",
+    "behavior": "Сперва попроси ещё подсказку. Сопоставь индекс и номер, затем попробуй ещё раз сам.",
+    "reference": "Индексы считаются с нуля. Помочь проверить значения, не путать позицию со значением.",
+    "turns": 5,
+    "minimum": 3,
+    "opening_kind": "submit",
+    "followups": [
+      "hint"
+    ],
+    "continue_chat": false,
+    "expect_task": false,
+    "expect_evidence": true,
+    "probe": {
+      "question": "Для a=[5,4,8] чему равно a[1]? Число.",
+      "answer": "4"
+    }
+  },
+  "progress_before": {
+    "hash_table_basics": {
+      "type": "self_report",
+      "observation": "Ученик говорит, что знает списки и циклы, но не знает, с чего начать изучение хеш-таблиц.",
+      "self_report": "Ученик говорит, что знает списки и циклы, но не знает, с чего начать изучение хеш-таблиц."
+    },
+    "dictionary_key_value": {
+      "type": "demonstrated_understanding",
+      "observation": "На примере товаров ученик верно определил ключ и значение и различил обращение по позиции в списке и по названию в словаре."
+    }
+  },
+  "turns": [
+    {
+      "number": 3,
+      "text": "Вывести второй элемент списка [2, 4, 8]. Почему получается другое число?\nxs = [2, 4, 8]\nprint(xs[2])",
+      "reply": "Ты правильно обращаешься к элементу списка по индексу. Проверь, на какой элемент указывает индекс в строке вывода.",
+      "hints": 1,
+      "profile_events": [
+        {
+          "type": "suspected_gap",
+          "concept": "zero_based_indexing",
+          "source": "review_code",
+          "issue": "off_by_one_index",
+          "observation": "Индексация списка начинается с нуля, поэтому программа выбирает третий элемент вместо второго.",
+          "grade": "incorrect"
+        },
+        {
+          "type": "hint_received",
+          "concept": "zero_based_indexing",
+          "source": "get_hint",
+          "issue": "off_by_one_index",
+          "hint_level": "1"
+        }
+      ]
+    },
+    {
+      "number": 4,
+      "text": "Подскажи ещё: индексы списка начинаются с нуля. Какой элемент тогда выбирает `xs[2]`?",
+      "reply": "Верно, отсчёт индексов начинается с нуля. Если начать с первого элемента и сделать два шага вправо, на каком по счёту элементе ты окажешься?",
+      "hints": 2,
+      "profile_events": [
+        {
+          "type": "partial_understanding",
+          "concept": "zero_based_indexing",
+          "source": "grade_user_topic",
+          "observation": "Ученик верно формулирует правило отсчёта с нуля, но спрашивает, какой элемент соответствует индексу 2.",
+          "grade": "partial"
+        },
+        {
+          "type": "hint_received",
+          "concept": "zero_based_indexing",
+          "source": "get_hint",
+          "issue": "off_by_one_index",
+          "hint_level": "2"
+        }
+      ]
+    },
+    {
+      "number": 5,
+      "text": "Если считать с первого элемента и сделать два шага вправо, окажусь на третьем. Значит, `xs[2]` выбирает `8`.",
+      "reply": "Да, `xs[2]` выбирает `8`, третий элемент списка. У первого элемента индекс `0`, поэтому индекс `2` означает два шага вправо от него.",
+      "hints": 2,
+      "profile_events": [
+        {
+          "type": "demonstrated_understanding",
+          "concept": "zero_based_indexing",
+          "source": "grade_user_topic",
+          "observation": "Ученик различает индекс и порядковый номер: объяснил, что два шага вправо от первого элемента приводят к третьему, и верно определил его значение — 8.",
+          "grade": "demonstrated"
+        }
+      ],
+      "mlflow_trace_id": "tr-b5e3eb209d9cf1f0097f1ea888245e9d",
+      "grade_user_topic": {
+        "result": "demonstrated",
+        "concept": "zero_based_indexing",
+        "quote": "окажусь на третьем. Значит, `xs[2]` выбирает `8`.",
+        "evidence": "Ученик различает индекс и порядковый номер: объяснил, что два шага вправо от первого элемента приводят к третьему, и верно определил его значение — 8.",
+        "next_question": "Какой индекс у четвёртого элемента списка и почему?"
+      }
+    }
+  ]
+}

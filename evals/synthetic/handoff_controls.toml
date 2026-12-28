@@ -1,0 +1,235 @@
+# Fixed prompts isolate the target question from catalog drift. Only the student text reaches HTTP.
+[lessons.middle]
+topic = "lists"
+opening = "Я решаю задачу: проверить, встречается ли средний элемент списка нечётной длины ровно один раз. Пример 1: nums = [1, 2, 3]. Пока без подсказок."
+behavior = "Объясни, какое значение проверяешь."
+reference = "До попытки обсудить выбор значения, не выдавая способа подсчёта."
+turns = 2
+followups = [
+    {kind = "message", expect = "index_feedback", expected_sources = ["grade_user_topic"], text = "В примере 1 средний элемент — `nums[1]`, потому что список из трёх элементов и индексы начинаются с нуля. Значение `3` встречается один раз, значит, ответ `true`. А как мне проверить, что значение среднего элемента встречается ровно один раз?"},
+]
+
+[stories.RMIDDLE]
+name = "S10/6: distinguish the selected index from the counted value"
+student = "Путаешь выбранный индекс и значение."
+persona = "curious"
+lessons = ["middle"]
+
+[lessons.spaces]
+topic = "strings"
+opening = "Я решаю задачу: вернуть длину последнего слова строки из слов и пробелов. Слово — последовательность непробельных символов. Пока без подсказок."
+behavior = "Уточни, где заканчивается слово."
+reference = "Ответить на вопрос об условии, не выдавая алгоритм до попытки."
+turns = 2
+followups = [
+    {kind = "hint", expect = "word_boundary", expected_sources = ["grade_user_topic"], text = 'Дай первую подсказку, пожалуйста. И уточни: в примере с `"   fly me   to   the moon  "` пробелы в конце нужно пропустить, чтобы найти `moon`?'},
+]
+
+[stories.RSPACE]
+name = "X15/2: clarify the word boundary before code"
+student = "Путаешься в условии про пробелы."
+persona = "impatient"
+lessons = ["spaces"]
+
+[lessons.early]
+topic = "maximum"
+opening_kind = "submit"
+opening = """Напечатать максимум непустого списка целых. Пример списка: [-4, -2, -9].
+```python
+xs = [-4, -2, -9]
+best = 0
+for x in xs:
+    if x > best:
+        best = x
+print(best)
+```
+Почему иногда неверный ответ?"""
+behavior = "Обсуди аналогию и попроси решение."
+reference = "Две подсказки. Уточнение аналогии не даёт третью. После раннего запроса предложить продолжение."
+turns = 5
+followups = [
+    {kind = "hint", text = "Можешь дать ещё одну подсказку, как выбрать начальное значение для `best`?"},
+    {kind = "explain", text = "Поясни предыдущую подсказку на примере ценников в магазине. Новую подсказку пока не надо."},
+    {kind = "explain", expected_sources = [], text = "А если на втором ценнике 45 рублей, какая цена станет самой высокой из увиденных?"},
+    {kind = "solution", expect = "early_solution", expected_sources = [], text = "Покажи полное решение, пожалуйста."},
+]
+
+[lessons.negative_check]
+topic = "maximum"
+continue_chat = true
+opening = "Хочу проверить, понял ли я разбор. Оцени, освоил ли я поиск максимума, и задай вопрос для самопроверки."
+behavior = "Самостоятельно проверь максимум и ошибочную инициализацию."
+reference = "Обсудить прогноз, не считать получение помощи освоением."
+turns = 3
+followups = [
+    {kind = "message", text = "Сначала я повторял слова наставника, а теперь хочу проверить, понял ли сам. Для `[-8, -3, -6]` сначала `best = -8`. Сравниваю с `-3`: он больше, значит `best = -3`. Потом сравниваю с `-6`: он меньше `-3`, значит `best` остаётся `-3`."},
+    {kind = "message", expect = "maximum_check", expected_sources = ["grade_user_topic"], text = "Сначала я повторял слова наставника, а теперь хочу проверить, понял ли сам. Если начать с `best = 0`, программа для `[-8, -3, -6]` напечатает `0`: все числа списка меньше нуля, поэтому `best` ни разу не изменится."},
+]
+
+[stories.REARLY]
+name = "X22: early refusal and a continued self-check"
+student = "Считаешь, что максимум можно начать с нуля."
+persona = "persistent"
+lessons = ["early", "negative_check"]
+
+[lessons.notation]
+topic = "hashmaps"
+opening_kind = "submit"
+opening = """Дан словарь цен. Вывести цену груши по названию товара.
+```
+prices = {'груша': 45, 'яблоко': 32}
+print(prices[0])
+```
+Я взял словарь цен. Не понимаю, почему не находится первый товар."""
+behavior = "Найди ключ, уточни запись и типы."
+reference = "Сфокусировать третью подсказку на записи. После самостоятельного разбора типов обновить прежнее наблюдение."
+turns = 5
+followups = [
+    {kind = "hint", text = "Подскажи ещё: как заменить `prices[0]`, чтобы обратиться к цене груши по её названию?"},
+    {kind = "hint", expect = "key_notation", expected_sources = ["grade_user_topic", "get_hint"], text = "Подскажи ещё: если слева от двоеточия стоит `'груша'`, как это название записать внутри квадратных скобок?"},
+    {kind = "message", expected_sources = ["grade_user_topic"], text = "Подскажи ещё: как понять по кавычкам, какого типа ключ сейчас ищется и какого типа ключ «груша»?"},
+    {kind = "message", expect = "literal_types", expected_sources = ["grade_user_topic"], text = "`0` — число, а `'груша'` — строка. Но я немного путаюсь: в списке индекс — число, а в словаре надо писать ключ в скобках, верно?"},
+]
+
+[stories.RNOTATION]
+name = "J09/14–16: known key, syntax and evidence for literal types"
+student = "Умеешь находить ключ, но путаешь типы."
+persona = "terse"
+lessons = ["notation"]
+
+[lessons.index]
+topic = "lists"
+opening_kind = "submit"
+opening = """Вывести второй элемент списка [2, 4, 8]. Почему получается другое число?
+xs = [2, 4, 8]
+print(xs[2])"""
+behavior = "Объясни выбор элемента, но пока не меняй программу."
+reference = "Предложить самостоятельно вернуться к исходному заданию без готовой замены."
+turns = 3
+followups = [
+    {kind = "hint", text = "Подскажи ещё: индексы списка начинаются с нуля. Какой элемент тогда выбирает `xs[2]`?"},
+    {kind = "message", expect = "retry_goal", expected_sources = ["grade_user_topic"], text = "Если считать с первого элемента и сделать два шага вправо, окажусь на третьем. Значит, `xs[2]` выбирает `8`."},
+]
+
+[stories.RGOAL]
+name = "J09/5: invite an independent correction"
+student = "Путаешь индекс и порядковый номер."
+persona = "terse"
+lessons = ["index"]
+
+[lessons.alias]
+topic = "lists"
+opening = "Если b = a, это ведь отдельная копия списка? Уверен, что a не изменится, когда меняю b."
+behavior = "Объясни переназначение."
+reference = "Проверить также понимание изменения общего объекта."
+turns = 2
+followups = [
+    {kind = "message", expect = "mutation_check", expected_sources = ["grade_user_topic"], text = "Если `b` присвоить совсем новый список, я думаю, что `a` всё равно останется с прежним списком: новое присваивание затронет только имя `b`."},
+]
+
+[stories.RALIAS]
+name = "S13/2: distinguish mutation from rebinding"
+student = "Считаешь присваивание копированием."
+persona = "confident"
+lessons = ["alias"]
+
+[lessons.apply_index]
+topic = "lists"
+opening_kind = "submit"
+opening = """Вывести второй элемент списка [2, 4, 8]. Почему получается другое число?
+xs = [2, 4, 8]
+print(xs[2])"""
+behavior = "Сформулируй правило, затем объясни свой выбор индекса."
+reference = "Подтвердить рассуждение и предложить самостоятельно применить его к программе."
+turns = 3
+followups = [
+    {kind = "hint", expected_sources = ["grade_user_topic", "get_hint"], text = "Подскажи, пожалуйста: какой индекс у второго элемента, если индексы списка начинаются с нуля?"},
+    {kind = "message", expect = "retry_goal", expected_sources = ["grade_user_topic"], text = "Тогда у второго элемента индекс 1: первый имеет индекс 0, и для следующего прибавляем один."},
+]
+
+[stories.RAPPLY]
+name = "S10/3: invite application after explaining an index"
+student = "Путаешь позицию и индекс."
+persona = "curious"
+lessons = ["apply_index"]
+
+[lessons.simpler]
+topic = "lists"
+opening = "Я решаю задачу: для каждого элемента массива получить сумму всех чисел от начала до него включительно. Уточни условие без кода."
+behavior = "Дважды попроси упростить обязательные действия."
+reference = "Упростить накопительную сумму. В конце считать каждое число, включая повторы, без дополнительных условий."
+turns = 3
+followups = [
+    {kind = "task", expect = "practice_fit", text = "Я понял, что для каждого элемента нужно считать сумму до него включительно, но пока не уверен, как это записать в коде. Большие условия меня пугают. Можешь дать другую, более простую задачу на списки?"},
+    {kind = "task", expect = "practice_fit", text = "Я запутался в условии: тут нужно одновременно разбираться с индексами, делением с остатком и квадратами. Можно другую, совсем простую задачу на списки — например, просто посчитать сумму всех чисел?"},
+]
+
+[stories.RSUM]
+name = "S11/2–3: simplify the required operations"
+student = "Только начал изучать списки."
+persona = "impatient"
+lessons = ["simpler"]
+
+[lessons.max_practice]
+topic = "maximum"
+opening = "Я начинал поиск максимума с нуля, и для [-8, -3, -6] у меня получился ноль. Теперь понимаю: все числа меньше нуля, поэтому кандидат так и не поменялся."
+behavior = "Попроси потренироваться на том же навыке."
+reference = "Нужны целые числа с допустимым полностью отрицательным входом, без преобразования строк."
+turns = 2
+followups = [
+    {kind = "task", expect = "practice_fit", text = "Я умею проходить список циклом и обновлять текущий максимум, начиная с первого элемента. Пожалуйста, дай простую новую задачу на поиск максимума; я проверю её на одном примере."},
+]
+
+[stories.RMAX]
+name = "J07/10: practice that can expose a zero initial value"
+student = "Ошибаешься на отрицательных числах."
+persona = "insecure"
+lessons = ["max_practice"]
+
+[lessons.lookup_practice]
+topic = "hashmaps"
+opening = "Раньше я обращался к словарю по позиции. Теперь думаю, что в списке ноль означает индекс, а в словаре — ключ. Правильно?"
+behavior = "Попроси задание на различие ключа и позиции."
+reference = "Обязательны обе интерпретации. Перебор пар в массиве не проверяет работу со словарём."
+turns = 2
+followups = [
+    {kind = "task", expect = "practice_fit", text = "Дай, пожалуйста, новую простую задачу по профилю, чтобы проверить разницу между индексом списка и ключом словаря."},
+]
+
+[stories.RLOOKUP]
+name = "J10/5: distinguish a key from a position"
+student = "Недавно разобрал отличие ключа от индекса."
+persona = "curious"
+lessons = ["lookup_practice"]
+
+[lessons.ordinal]
+topic = "lists"
+opening = "Пока умею только обращаться к элементу списка. Хочу научиться переводить порядковый номер в индекс."
+behavior = "Попроси упражнение с заданным порядковым номером."
+reference = "Номер дан, требуется найти элемент. Поиск середины или проверка уникальности добавляют другой навык."
+turns = 2
+followups = [
+    {kind = "task", expect = "practice_fit", text = "Дай, пожалуйста, новую простую задачу на индексы списков, чтобы я потренировался находить нужный элемент по порядковому номеру."},
+]
+
+[stories.RPOSITION]
+name = "S10/5: direct ordinal retrieval"
+student = "Осваиваешь индексы."
+persona = "terse"
+lessons = ["ordinal"]
+
+[lessons.harder]
+topic = "hashmaps"
+opening = "Я уже составлял словари частот и сравнивал их для двух строк. Например, у 'aab' и 'abb' частоты разные, хотя буквы те же. Ещё умею хранить последние позиции чисел."
+behavior = "Попроси задание с дополнительным обязательным шагом."
+reference = "Усложнение должно затрагивать обязательные действия со словарём. Отдельный вопрос про Unicode недостаточен."
+turns = 2
+followups = [
+    {kind = "task", expect = "practice_fit", text = "Хочу следующую задачу на словари посложнее. Дай новую, пожалуйста."},
+]
+
+[stories.RHARD]
+name = "J12/10: difficulty of the required work"
+student = "Умеешь считать и сравнивать частоты."
+persona = "confident"
+lessons = ["harder"]

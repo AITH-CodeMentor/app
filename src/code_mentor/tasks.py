@@ -6,6 +6,8 @@ import json
 import math
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -42,6 +44,31 @@ class DemoTaskProvider:
 
 class MCPToolError(RuntimeError):
     pass
+
+
+class NoMatchingTask(ValueError):
+    """The catalog answered but no statement qualified for publication."""
+
+
+async def _rank(callback, candidates):
+    # asyncio.run waits for its default executor on shutdown, even after wait_for
+    # expires. A slow synchronous ranking must not hold up the provider timeout.
+    pool = ThreadPoolExecutor(max_workers=1)
+    try:
+        return await asyncio.get_running_loop().run_in_executor(
+            pool, copy_context().run, callback, candidates
+        )
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+async def _verified_task(tasks, verify):
+    if tasks:
+        order = await _rank(verify, {key: task.problem for key, task in tasks.items()})
+        for key in order:
+            if key in tasks:
+                return tasks[key]
+    raise NoMatchingTask("LeetCode: нет доступной задачи по этой теме и сложности.")
 
 
 async def _call_tool(session, name: str, arguments: dict) -> dict:
@@ -108,8 +135,12 @@ class MCPLeetCodeTaskProvider:
             timeout=float(os.getenv("CODE_MENTOR_MCP_TIMEOUT", "15")),
         )
 
-    async def _search(self, session, concept: str, rank=None, keyword="") -> SelectedTask:
-        filters = {**leetcode.search_filter(concept), "difficulty": self.difficulty, "limit": self.limit}
+    async def _search(self, session, concept: str, rank=None, keyword="", verify=None) -> SelectedTask:
+        try:
+            topic = leetcode.search_filter(concept)
+        except ValueError as exc:
+            raise NoMatchingTask(str(exc)) from exc
+        filters = {**topic, "difficulty": self.difficulty, "limit": self.limit}
         data = await _call_tool(session, self.tool_name, filters)
         slugs = leetcode.candidates(data, filters, self.limit)
         if self.tool_name == "search_problems" and "tags" in filters and re.fullmatch(r"[a-zA-Z -]{2,48}", keyword):
@@ -123,23 +154,32 @@ class MCPLeetCodeTaskProvider:
             else:
                 slugs = list(dict.fromkeys([*extras, *slugs]))
         if rank and slugs:
-            order = await asyncio.to_thread(rank, tuple(slugs))
+            order = await _rank(rank, tuple(slugs))
             slugs = list(dict.fromkeys(slug for slug in order if slug in slugs))
         last_error = None
+        tasks = {}
         for slug in slugs[:5]:
             try:
                 details = await _call_tool(session, self.detail_tool, {"titleSlug": slug})
             except MCPToolError as exc:
                 last_error = exc
                 continue
+            detail = details.get("problem")
+            if verify and isinstance(detail, dict) and str(detail.get("difficulty", self.difficulty)).upper() != self.difficulty:
+                continue
             problem = leetcode.statement(details, slug)
             if problem:
-                return SelectedTask(problem=problem, source="mcp_leetcode", task_id=slug)
+                task = SelectedTask(problem=problem, source="mcp_leetcode", task_id=slug)
+                if verify is None:
+                    return task
+                tasks[slug] = task
+        if tasks:
+            return await _verified_task(tasks, verify)
         if last_error:
             raise last_error
-        raise ValueError("LeetCode: нет доступной задачи по этой теме и сложности.")
+        raise NoMatchingTask("LeetCode: нет доступной задачи по этой теме и сложности.")
 
-    async def _select(self, concept: str, rank=None, keyword="") -> SelectedTask:
+    async def _select(self, concept: str, rank=None, keyword="", verify=None) -> SelectedTask:
         from mcp import ClientSession
         try:
             from mcp.client.streamable_http import streamable_http_client
@@ -150,17 +190,25 @@ class MCPLeetCodeTaskProvider:
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 if self.detail_tool:
-                    return await self._search(session, concept, rank, keyword)
+                    return await self._search(session, concept, rank, keyword, verify)
                 data = await _call_tool(session, self.tool_name, {self.topic_arg: concept})
                 problem = next((data[key].strip() for key in
                     ("problem", "description", "question", "content")
                     if isinstance(data.get(key), str) and data[key].strip()), "")
                 if not problem:
                     raise ValueError("MCP task response is missing problem/description")
-                return SelectedTask(problem=problem, source="mcp_leetcode",
-                                    task_id=str(data.get("id", data.get("slug", ""))))
+                task_id = str(data.get("id") or data.get("slug") or "")
+                if verify is None:
+                    return SelectedTask(problem, "mcp_leetcode", task_id)
+                problem = leetcode.statement_text(problem)
+                if (not problem or data.get("isPaidOnly") or data.get("paidOnly")
+                        or str(data.get("difficulty", self.difficulty)).upper() != self.difficulty):
+                    raise NoMatchingTask("Нет доступной задачи.")
+                task = SelectedTask(problem, "mcp_leetcode", task_id)
+                # Some custom tools return plain text without a public ID.
+                return await _verified_task({task_id or "candidate": task}, verify)
 
-    def select_task(self, concept: str, profile: dict[str, Any], *, rank=None, keyword="") -> SelectedTask:
+    def select_task(self, concept: str, profile: dict[str, Any], *, rank=None, keyword="", verify=None) -> SelectedTask:
         try:
             asyncio.get_running_loop()
         except RuntimeError:
@@ -168,7 +216,8 @@ class MCPLeetCodeTaskProvider:
         else:
             raise RuntimeError("MCP sync adapter cannot run inside an active event loop")
         try:
-            operation = self._select(concept) if rank is None and not keyword else self._select(concept, rank, keyword)
+            operation = (self._select(concept) if rank is None and not keyword and verify is None
+                         else self._select(concept, rank, keyword, verify))
             return asyncio.run(asyncio.wait_for(operation, self.timeout))
         except TimeoutError as exc:
             raise RuntimeError("MCP LeetCode: истекло время ожидания ответа.") from exc

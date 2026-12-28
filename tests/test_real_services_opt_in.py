@@ -189,6 +189,39 @@ def test_real_reported_difficulty_has_verbatim_evidence(
     assert assessment.quote.strip() and assessment.quote in message
 
 
+def test_real_neutral_request_to_restate_a_task_does_not_establish_a_gap(live_mentor):
+    result = live_mentor.assess_answer({
+        "student": "Я решаю задачу: для каждого элемента массива получить сумму всех чисел "
+                   "от начала до него включительно. Уточни условие без кода.",
+        "topic": "списки", "active_concept": "", "progress": {}, "history": [],
+    })
+    assert result.result == "insufficient"
+
+
+def test_real_third_hint_review_requires_the_lookup_mechanism(live_mentor):
+    payload = {
+        "problem": "Дан словарь цен. Вывести цену груши по названию товара.",
+        "student_code": "prices = {'груша': 45, 'яблоко': 32}\nprint(prices[0])",
+        "hint_level": 3,
+        "hint_request": {
+            "message": "Подскажи ещё: если слева от двоеточия стоит `'груша'`, "
+                       "как это название записать внутри квадратных скобок?",
+            "restrictions": [],
+        },
+        "previous_hints": ["Проверь, что внутри скобок.", "Какой ключ обозначает товар?"],
+    }
+    incomplete = live_mentor.review_hint({
+        **payload, "candidate_hint": "Ключ ты нашёл. Кавычки обозначают строку, "
+                                      "а без них Python будет искать имя переменной.",
+    })
+    assert not incomplete.follows_hint_level
+    complete = live_mentor.review_hint({
+        **payload, "candidate_hint": "Ты нашёл ключ. Значение выражения в квадратных скобках "
+                                     "словарь использует как ключ для поиска. Кавычки обозначают текст.",
+    })
+    assert complete.follows_hint_level and not complete.leaks_solution
+
+
 def test_real_llm_hint_judge_schema(live_mentor):
     from code_mentor.llm import HintReviewOutput
     result = live_mentor.review_hint({
@@ -200,6 +233,38 @@ def test_real_llm_hint_judge_schema(live_mentor):
     })
     assert isinstance(result, HintReviewOutput)
     assert result.leaks_solution is True, "Real model failed to recognize an explicit solution leak"
+
+
+@pytest.mark.parametrize("negative,positive", [
+    ("extra-filter", "requested-sum"),
+    ("string-maximum", "numeric-maximum"),
+    ("optional-dictionary", "required-dictionary"),
+    ("ordinal-uniqueness", "ordinal-direct"),
+    ("optional-extension", "required-extension"),
+])
+def test_real_ranker_checks_required_work(live_mentor, negative, positive):
+    import json
+    from evals.synthetic.schema import ROOT
+
+    labels = [json.loads(line) for line in (ROOT / "handoff_labels.jsonl").read_text().splitlines()]
+    cases = {item["id"]: item for item in labels}
+    request = cases[negative]["student"]
+    assert request == cases[positive]["student"]
+    # Opaque identifiers keep filenames, expectations and case labels out of the model input.
+    candidates = {"a": cases[negative]["mentor"], "b": cases[positive]["mentor"]}
+    payload = {"request": request, "previous": "", "progress": {}, "recent": [], "observations": []}
+    for statements, expected in [(candidates, ["b"]), ({"a": candidates["a"]}, [])]:
+        ranked = live_mentor.rank_tasks({**payload, "choices": list(statements), "statements": statements})
+        assert ranked.task_ids == expected
+
+
+def test_real_ranker_requires_a_baseline_for_relative_difficulty(live_mentor):
+    result = live_mentor.rank_tasks({
+        "request": "Дай другую задачу посложнее.", "previous": "", "recent_correct_programs": [],
+        "progress": {}, "recent": [], "observations": [], "choices": ["a"],
+        "statements": {"a": "Дан список чисел. Найди сумму всех элементов."},
+    })
+    assert result.task_ids == []
 
 
 def test_real_mcp_fetches_task():

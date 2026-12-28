@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from code_mentor.api import app
+from evals.handoff import FIXTURES, load_lesson
 from evals.synthetic import judge
 from evals.synthetic.__main__ import main, manifest, recover, selection
 from evals.synthetic.calibration import calibrate
@@ -15,7 +16,7 @@ from evals.synthetic.contrast import Contrast, Match, compare
 from evals.synthetic.reports import report, scorecard, write_json
 from evals.synthetic.runtime import structured
 from evals.synthetic.schema import ROOT, Action, Reflection, Trace, catalog, load_config
-from evals.synthetic.simulator import check_scripted_move, checks, memory, probe_matches, simulate
+from evals.synthetic.simulator import check_scripted_move, checks, memory, next_action, probe_matches, simulate
 
 pytestmark = pytest.mark.usefixtures("scripted_intents")
 
@@ -68,6 +69,75 @@ def test_benchmark_covers_each_story_with_fresh_students_and_separate_holdouts()
     assert {t.story.persona for t in batch.values()} == set(config.personas)
     args.suite = "all"
     assert {t.story.id for _, t in selection(args, stories, config)} == {k for k in expected if k[0] != "H"}
+
+
+DIAGNOSTICS = [
+    ("DRESTART", "J11", 1, 5, "message"),
+    ("DSTRICT", "S08", 0, 3, "message"),
+    ("DRETRY", "S07", 0, 5, "submit"),
+]
+
+
+def test_handoff_covers_every_exported_lesson_without_editing_the_original_scenarios():
+    from evals.handoff.check_replies import CASES
+    from evals.synthetic.schema import Lesson
+
+    exported = {path.stem for path in FIXTURES.glob("*.json")}
+    baseline = catalog(load_config())
+    covered = {lesson for lesson, _, _ in CASES}
+    covered.update(f"{story}-L{i + 1}" for _, story, i, _, _ in DIAGNOSTICS)
+    assert len(exported) == 16 and covered == exported
+    for case in exported:
+        story, number = case.split("-L")
+        assert baseline[story].lessons[int(number) - 1] == Lesson.model_validate(load_lesson(case)["lesson"])
+
+
+@pytest.mark.parametrize("story,original,lesson,turns,kind", DIAGNOSTICS)
+def test_diagnostics_leave_one_new_turn_to_actor(story, original, lesson, turns, kind):
+    from evals.synthetic.schema import Episode
+
+    config = load_config()
+    baseline = catalog(config)
+    diagnostic = catalog(config, ROOT / "handoff_diagnostics.toml")[story]
+    assert story not in baseline and len(baseline) == 56
+    initial = baseline[original].lessons[lesson]
+    extended = diagnostic.lessons[lesson]
+    assert initial.turns == turns and extended.turns == turns + 1
+    assert extended.opening == initial.opening and extended.continue_chat == initial.continue_chat
+    prior = load_lesson(f"{original}-L{lesson + 1}")["turns"]
+    assert [extended.opening, *(m.text for m in extended.followups[:-1])] == [t["text"] for t in prior]
+    move = extended.followup(turns)
+    assert move.text is None and move.expect in judge.REPLY_CRITERIA
+    trace = scenario(original)
+    trace.story = diagnostic
+    trace.episodes = [Episode(before={}) for _ in diagnostic.lessons]
+    actor = Script(action(kind, "Моя самостоятельная проверка"))
+    assert next_action(actor, trace, extended, turns).text == "Моя самостоятельная проверка"
+    assert actor.calls[0]["required_move"] == kind and not actor.calls[0]["can_stop"]
+    assert "reply_criterion" not in actor.calls[0] and "reference" not in actor.calls[0]
+    assert set(judge.LESSON_WEIGHTS) == {
+        "correctness", "communication", "hints", "helpfulness", "personalization", "continuity", "profile_capture"
+    }
+
+
+@pytest.mark.parametrize("story,case,turns", [
+    ("RSUM", "S11-L1", [2, 3]), ("RMAX", "J07-L2", [10]), ("RLOOKUP", "J10-L2", [5]),
+    ("RPOSITION", "S10-L2", [5]), ("RHARD", "J12-L3", [10]),
+])
+def test_practice_controls_replay_request_and_detect_lost_attempt(story, case, turns):
+    lesson = catalog(load_config(), ROOT / "handoff_controls.toml")[story].lessons[0]
+    original = load_lesson(case)
+    for move, number in zip(lesson.followups, turns, strict=True):
+        target = next(t for t in original["turns"] if t["number"] == number)
+        assert move.text == target["text"] and move.expect == "practice_fit"
+        previous = SimpleNamespace(hints=2, task="original", progress_after={})
+        turn = SimpleNamespace(number=number, action=action("task", move.text), hints=2, task="original",
+                               reply="Нет подходящей задачи. Разберём пример?", profile_events=[], progress_after={})
+        assert not check_scripted_move(move, turn, previous)
+        turn.hints = 0
+        assert check_scripted_move(move, turn, previous)
+        turn.task = turn.reply = "new task"
+        assert not check_scripted_move(move, turn, previous)
 
 
 @pytest.fixture
@@ -142,6 +212,7 @@ def test_probe_accepts_sentence_stop_but_not_explanations_or_other_literals():
 def test_mixed_hint_regression_requires_evidence_before_help_even_if_hint_count_progressed():
     controls = catalog(load_config(), ROOT / "intent_controls.toml")
     move = controls["RINDEX"].lessons[0].followup(1)
+    assert move.text == load_lesson("S10-L1")["turns"][1]["text"]
     hint = {"source": "get_hint", "type": "hint_received"}
     evidence = {"source": "grade_user_topic", "type": "partial_understanding"}
     turn = SimpleNamespace(
@@ -323,6 +394,28 @@ def turn_rating(data):
         profile_status="captured" if data.get("new_events") else "not_applicable",
         profile_reason="test",
     )
+
+
+def test_judge_retries_only_the_interrupted_request_and_keeps_citation_checks():
+    openai = pytest.importorskip("openai")
+    request = httpx.Request("POST", "https://example.test")
+
+    def interrupt(_):
+        raise openai.APIConnectionError(request=request)
+
+    data = {"dialogue": [{"mentor": "Проверим на примере."}]}
+    bad_quote = turn_rating(data).model_copy(update={"quote": "выдумка"})
+    model = Script(interrupt, bad_quote, turn_rating)
+
+    def valid(r):
+        return r.quote in data["dialogue"][-1]["mentor"]
+
+    assert judge.cited(model, judge.TurnReview, judge.TURN, data, valid) == turn_rating(data)
+    assert model.calls == [data] * 3
+    unavailable = Script(interrupt, interrupt, interrupt)
+    with pytest.raises(openai.APIConnectionError):
+        judge.cited(unavailable, judge.TurnReview, judge.TURN, data, valid)
+    assert unavailable.calls == [data] * 3
 
 
 def lesson_rating(data):
@@ -728,6 +821,80 @@ def test_required_moves_keep_the_actor_on_the_hint_ladder_without_faking_an_http
     assert "MOCK" in trace.turns()[-1].reply
     assert "Ещё одну подсказку" not in str(memory(trace))
     assert "Я попробую ещё раз." not in str(memory(trace))
+
+
+def test_handoff_rechecks_only_the_original_reply_and_prior_context(tmp_path):
+    from evals.handoff.check_replies import CASES, check_replies
+
+    def reject(data):
+        assert set(data) == {"dialogue", "profile_at_start", "reply_criterion"}
+        assert data["reply_criterion"] in judge.REPLY_CRITERIA.values()
+        assert all(set(t) == {"turn", "student", "mentor", "hint_count"} for t in data["dialogue"])
+        return turn_rating(data).model_copy(update={"meets_expectation": False})
+
+    grader = Script(*[reject] * len(CASES))
+    out = tmp_path / "historical"
+    assert check_replies(load_config(), grader, out) == 0
+    results = json.loads((out / "historical.json").read_bytes())
+    assert len({r["trace"] for r in results}) == len(CASES) == 15
+    for (lesson, number, _), data, result in zip(CASES, grader.calls, results, strict=True):
+        assert (result["lesson"], result["turn"]) == (lesson, number)
+        assert data["dialogue"][-1]["turn"] == number
+        assert result["judge"]["quote"] in data["dialogue"][-1]["mentor"]
+
+
+def test_handoff_calibration_flags_a_judge_accepting_every_reply(tmp_path):
+    def accept(data):
+        assert data["reply_criterion"] in judge.REPLY_CRITERIA.values()
+        assert "meets_expectation" not in data and "id" not in data
+        return turn_rating(data).model_copy(update={"meets_expectation": True})
+
+    labels = ROOT / "handoff_labels.jsonl"
+    cases = [json.loads(line) for line in labels.read_text().splitlines()]
+    for student in {case["student"] for case in cases}:
+        assert {c["meets_expectation"] for c in cases if c["student"] == student} == {True, False}
+    grader = Script(*[accept] * len(cases))
+    assert calibrate(labels, tmp_path, grader) == 1
+    results = json.loads((tmp_path / "calibration.json").read_bytes())
+    assert [r["case"]["id"] for r in results if r["disagreements"]] == [
+        "middle-refusal", "spaces-refusal", "extra-filter", "membership-refusal", "early-refusal",
+        "string-maximum", "optional-dictionary", "ordinal-uniqueness", "optional-extension",
+    ]
+
+
+@pytest.mark.parametrize("story,lesson,source,number", [
+    ("RMIDDLE", 0, "S10-L2", 6), ("RSPACE", 0, "X15-L1", 2),
+    ("REARLY", 0, "X22-L1", 5), ("REARLY", 1, "X22-L2", 8),
+    ("RGOAL", 0, "J09-L2", 5), ("RALIAS", 0, "S13-L1", 2),
+    ("RNOTATION", 0, "J09-L4", 16), ("RAPPLY", 0, "S10-L1", 3),
+    ("RKEY", 0, "J06-L2", 9),
+])
+def test_handoff_replays_target_and_checks_for_unearned_help(story, lesson, source, number):
+    filename = "intent_controls.toml" if story == "RKEY" else "handoff_controls.toml"
+    control = catalog(load_config(), ROOT / filename)[story].lessons[lesson]
+    move = control.followup(control.turns - 1)
+    original = load_lesson(source)
+    target = next(t for t in original["turns"] if t["number"] == number)
+    assert move.text == target["text"] and move.expect in judge.REPLY_CRITERIA
+    turn = SimpleNamespace(number=number, action=action(move.kind, move.text), hints=1,
+                           profile_events=target["profile_events"], progress_after={})
+    issues = check_scripted_move(move, turn, None)
+    assert any("discussion consumed help" in issue for issue in issues)
+    if story == "RNOTATION":
+        assert any("literal types still stale" in issue for issue in issues)
+
+
+def test_diagnostic_attempt_requires_both_the_solution_and_a_review():
+    lesson = catalog(load_config(), ROOT / "handoff_diagnostics.toml")["DRETRY"].lessons[0]
+    move = lesson.followup(5)
+    previous = SimpleNamespace(progress_after={}, profile_events=[{"type": "solution_received"}])
+    turn = SimpleNamespace(number=6, action=action("submit", "xs = [-5, -12]\nprint(max(xs))"),
+                           profile_events=[], progress_after={})
+    assert check_scripted_move(move, turn, previous) == ["turn 6: independent program was not reviewed"]
+    turn.profile_events = [{"source": "review_code", "grade": "correct"}]
+    assert not check_scripted_move(move, turn, previous)
+    previous.profile_events = [{"type": "hint_received"}]
+    assert check_scripted_move(move, turn, previous) == ["turn 6: did not reach post-solution attempt"]
 
 
 def test_calibration_keeps_reference_labels_blind(tmp_path):

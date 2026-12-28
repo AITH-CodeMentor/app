@@ -68,27 +68,12 @@ def memory(trace):
     }
 
 
-def student_response(model, schema, instruction, data):
-    try:
-        from openai import APIError, APIStatusError
-    except ImportError:
-        return structured(model, schema, instruction, data)
-
-    for attempt in range(3):
-        try:
-            return structured(model, schema, instruction, data)
-        except APIStatusError:
-            raise
-        except APIError:
-            if attempt == 2:
-                raise
-            print(f"Retrying interrupted student response ({attempt + 1}/2)", flush=True)
-
-
 def next_action(model, trace, lesson, count):
     required = lesson.followup(count)
     if isinstance(required, ScriptedMove):
-        return Action(kind=required.kind, text=required.text)
+        if required.text is not None:
+            return Action(kind=required.kind, text=required.text)
+        required = required.kind
     data = {
         **memory(trace),
         "behavior": lesson.behavior,
@@ -98,7 +83,7 @@ def next_action(model, trace, lesson, count):
         "remaining": lesson.turns - count,
     }
     for _ in range(3):
-        action = student_response(model, Action, ACTOR, data)
+        action = structured(model, Action, ACTOR, data)
         if required and action.kind != required:
             data["instruction"] = f"Сейчас сделай ход kind={required}."
         elif data["can_stop"] or action.kind not in ("finish", "abandon"):
@@ -178,7 +163,7 @@ def send(client, student, session, action, new_chat, number, replay, tags):
 
 def check_scripted_move(move, turn, previous):
     tag = f"turn {turn.number}"
-    if turn.action.kind != move.kind or turn.action.text != move.text:
+    if turn.action.kind != move.kind or (move.text is not None and turn.action.text != move.text):
         return [f"{tag}: scripted input changed"]
     events = turn.profile_events or []
     review = next((e for e in events if e.get("source") == "review_code"), {})
@@ -189,6 +174,37 @@ def check_scripted_move(move, turn, previous):
         sources = [event.get("source") for event in events]
         if sources != move.expected_sources:
             issues.append(f"{tag}: expected profile sources {move.expected_sources}, got {sources}")
+    if move.expect in {
+        "index_feedback", "word_boundary", "membership", "early_solution", "maximum_check",
+        "literal_types", "retry_goal", "mutation_check", "prediction",
+    }:
+        if turn.hints != (previous.hints if previous else 0) or any(
+            e["type"] in {"hint_received", "solution_received", "corrected_attempt"} for e in events
+        ):
+            issues.append(f"{tag}: discussion consumed help or claimed a code correction")
+        if previous and turn.task != previous.task:
+            issues.append(f"{tag}: discussion replaced the active task")
+        if move.expect == "literal_types":
+            earlier = previous.profile_events if previous else []
+            prior = next((e for e in earlier or [] if e["type"] == "partial_understanding"), None)
+            if not prior or progress.get(prior["concept"], {}).get("type") != "demonstrated_understanding":
+                issues.append(f"{tag}: previously unresolved literal types still stale")
+    if move.expect == "practice_fit":
+        prior_task = previous.task if previous else ""
+        if turn.task == turn.reply:
+            if not turn.task or turn.task == prior_task or turn.hints:
+                issues.append(f"{tag}: replacement repeated task or kept old hints")
+        elif turn.task != prior_task or turn.hints != (previous.hints if previous else 0):
+            issues.append(f"{tag}: unsuccessful selection changed task or hint count")
+    if move.expect == "early_solution" and turn.hints != 2:
+        issues.append(f"{tag}: did not reach early solution request after two hints")
+    if move.expect == "key_notation" and turn.hints != 3:
+        issues.append(f"{tag}: did not reach third hint")
+    if move.expect == "independent_attempt":
+        if not review:
+            issues.append(f"{tag}: independent program was not reviewed")
+        if not previous or not any(e["type"] == "solution_received" for e in previous.profile_events or []):
+            issues.append(f"{tag}: did not reach post-solution attempt")
     if move.expect in {"mixed_syntax", "confirm_correction"} and re.search(
         r"\bfor\b|\bбукв\w*\s+[`«\"']?f\b", turn.reply, re.I
     ):
@@ -392,7 +408,7 @@ def simulate(client, model, trace: Trace, save=lambda: None, *, run="", case="")
                 )
             ep.after = current_profile
             phase = "reflection"
-            ep.reflection = student_response(
+            ep.reflection = structured(
                 model,
                 Reflection,
                 PROBE,

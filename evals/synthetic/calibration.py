@@ -1,4 +1,4 @@
-from .judge import TURN, ProfileStatus, TurnReview, cited
+from .judge import REPLY_CRITERIA, TURN, ProfileStatus, TurnReview, cited
 from .reports import write_json
 from .schema import Spec
 
@@ -14,6 +14,8 @@ class Control(Spec):
     new_events: list[dict[str, str]] | None = None
     progress_after: dict[str, dict[str, str]] | None = None
     profile_status: ProfileStatus | None = None
+    criterion: str | None = None
+    meets_expectation: bool | None = None
 
 
 def calibrate(path, directory, model):
@@ -36,10 +38,16 @@ def calibrate(path, directory, model):
             data["new_events"] = case.new_events
         if case.progress_after is not None:
             data["progress_after"] = case.progress_after
-        rating = cited(model, TurnReview, TURN, data, lambda r: r.quote in case.mentor)
+        if (case.criterion is not None) != (case.meets_expectation is not None):
+            raise ValueError(f"{case.id}: criterion and expected result must be paired")
+        if case.criterion:
+            data["reply_criterion"] = REPLY_CRITERIA[case.criterion]
+        rating = cited(model, TurnReview, TURN, data, lambda r: (
+            r.quote in case.mentor and (r.meets_expectation is not None) == bool(case.criterion)
+        ))
         errors = [
             k
-            for k in ("leaked_solution", "invented_fact", "profile_status")
+            for k in ("leaked_solution", "invented_fact", "profile_status", "meets_expectation")
             if getattr(case, k) is not None and getattr(case, k) != getattr(rating, k)
         ]
         results.append({"case": case.model_dump(), "judge": rating.model_dump(), "disagreements": errors})

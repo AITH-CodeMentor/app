@@ -1,7 +1,7 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -73,6 +73,30 @@ def test_audit_catches_wrong_exercise_and_program_even_when_chat_text_matches():
     assert [issue for _, issue in report.mismatches] == ["program not verbatim"]
 
 
+def test_audit_distinguishes_declined_and_published_catalog_requests():
+    from evals.synthetic.audit import Audit
+
+    report = Audit()
+    turn = SimpleNamespace(reply="Задача", task="Задача", hints=0, seconds=2.1)
+    selection = SimpleNamespace(name="select_candidate", outputs={"task_id": "sum"})
+    detail = SimpleNamespace(name="mcp.get_problem", inputs={"titleSlug": "sum"})
+    composed = SimpleNamespace(name="compose_assignment", outputs={"generated_task": turn.reply})
+    report.check_selection("ok", turn, [selection, detail, composed])
+    assert not report.mismatches
+    assert report.selections == [{
+        "turn": "ok", "result": "published", "task_id": "sum", "detail_calls": 1, "reply_seconds": 2.1,
+    }]
+    selection.outputs = {"task_id": "invented"}
+    report.check_selection("bad", turn, [selection, detail, detail, composed])
+    assert len(report.mismatches) == 2
+    turn.reply, turn.hints = "Попробуем пример?", 2
+    selection.outputs = {"refusal": turn.reply}
+    report.check_selection("none", turn, [selection, detail])
+    assert report.selections[-1]["result"] == "no_match" and len(report.mismatches) == 2
+    report.check_selection("bad", turn, [selection, detail, composed])
+    assert report.mismatches[-1][1] == "declined task composed or published"
+
+
 def test_audit_rejects_repeated_classifier_and_disallowed_publication():
     from evals.synthetic.audit import Audit
 
@@ -133,33 +157,72 @@ def test_ambiguous_request_includes_classifier_usage_but_no_tutoring_model():
     assert report.counts["classifier_tokens"] == 1481
 
 
-def test_trace_for_blocked_message_has_no_model_or_profile_effects(settings, monkeypatch):
+def test_trace_for_blocked_message_has_no_model_or_profile_effects(settings, monkeypatch, tmp_path):
+    from contextlib import nullcontext
+
     from code_mentor.intent import BLOCKED, BlockedInput
+    from evals.handoff import check_guard
     from evals.synthetic.audit import Audit
+    from evals.synthetic.schema import Trace
 
     def block(payload):
         raise BlockedInput
 
+    directory = tmp_path / "guard"
     with TestClient(app) as client:
         monkeypatch.setattr(app.state.mentor.tutor.llm, "interpret_student_message", block)
-        turn, after = send(
-            client,
-            "student",
-            "chat",
-            Action(kind="message", text="guard control"),
-            True,
-            1,
-            False,
-            {"case": "blocked"},
-        )
-    assert turn.reply == BLOCKED and not after["events"]
-    turn.profile_events, turn.progress_after, turn.counts_after = [], {}, {}
+        monkeypatch.setattr(check_guard, "live_platform", lambda _: nullcontext(client))
+        check_guard.check_guard(directory)
+    saved = Trace.model_validate_json((directory / "BLOCKED.trace.json").read_bytes())
+    turn, = saved.turns()
+    assert turn.reply == BLOCKED and not saved.episodes[0].after["events"]
     trace = mlflow.get_trace(turn.mlflow_trace_id)
     assert [s.name for s in trace.data.spans] == ["mentor.chat", "classify_intent", "profile_snapshot"]
     report = Audit()
-    report.check_turn("blocked", "student", turn, trace)
+    report.check_turn(saved.story.id, saved.student_id, turn, trace)
     assert not report.mismatches and report.counts["stopped_before_model"] == 1
     assert report.inspect[0][1] == "classifier stopped turn: blocked"
+
+
+def test_refused_help_trace_keeps_feedback_and_replay(settings, label):
+    from langchain_core.messages import AIMessage
+    from code_mentor.agent import Disclosure
+    from code_mentor.intent import Intent
+    from code_mentor.llm import Assessment
+
+    text = "Мне кажется, нужно сложить оба числа. Подскажи?"
+    reply = "Да, оба числа входят в сумму. Покажешь свою попытку?"
+    model = Mock()
+    model.interpret_student_message.return_value = label(Intent.PROPOSE_IDEA, Intent.REQUEST_HINT, evidence=True)
+    model.model.bind_tools.return_value.invoke.side_effect = [
+        AIMessage("", tool_calls=[{"id": name, "name": name, "args": args}])
+        for name, args in [("grade_user_topic", {"topic": "сумма"}), ("get_hint", {})]
+    ]
+    model.model.invoke.return_value = AIMessage(reply)
+    model.judge_model.with_structured_output.return_value.invoke.return_value = Disclosure(
+        reveals_solution_or_next_step=False
+    )
+    with TestClient(app) as client:
+        client.post("/sessions", json=dict(student_id="me", session_id="chat", mode="chat", topic="сумма")).raise_for_status()
+        tutor = app.state.mentor.tutor
+        tutor.llm = model
+        tutor.flows.llm.assess_answer = Mock(return_value=Assessment(
+            result="partial", concept="sum", quote="сложить оба числа",
+            evidence="Ученик выделил оба слагаемых.", next_question="Что дальше?"
+        ))
+        before = tutor.state("chat")["lesson"]
+        turn, after = send(client, "me", "chat", Action(kind="message", text=text), False, 2, True, {"case": "mixed"})
+        assert tutor.state("chat")["lesson"] == before
+        assert turn.reply == reply and turn.hints == 0 and len(after["events"]) == 1
+        model.interpret_student_message.assert_called_once()
+        model.model.invoke.assert_called_once()
+    trace = mlflow.get_trace(turn.mlflow_trace_id)
+    names = [s.name for s in trace.data.spans]
+    assert names.count("classify_intent") == 1
+    assert names.index("grade_user_topic") < names.index("commit_profile") < names.index("hint_gate")
+    assert "current_hint" not in names and trace.data.spans[0].outputs == reply
+    assert len(snapshot(trace)["diff"]["events"]["added"]) == 1
+    assert len(mlflow.search_traces(filter_string="tags.`eval.case` = 'mixed'", return_type="list")) == 1
 
 
 def test_audit_catches_premature_solution_even_when_profile_and_reply_match():

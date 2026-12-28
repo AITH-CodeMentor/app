@@ -21,6 +21,7 @@ from code_mentor.llm import (
 from code_mentor.profile import StudentProfileStore
 from code_mentor.rules import safe_fallback
 from code_mentor.service import MentorService
+from evals.handoff import load_lesson
 
 pytestmark = pytest.mark.usefixtures("scripted_intents")
 
@@ -198,6 +199,35 @@ def test_revising_after_last_hint_requires_explicit_solution_request():
         assert send(c, "Вывести 2", code="print(4)")["hints_given"] == 1
 
 
+@pytest.mark.parametrize("changed", [False, True])
+def test_fresh_review_after_solution_uses_the_right_statement_and_new_program(changed):
+    with TestClient(app) as c:
+        original = "Напечатать максимум непустого списка целых."
+        start(c, problem=original, code="print(0)")
+        send(c, "Дай подсказку")
+        send(c, "Ещё подсказку")
+        send(c, "Покажи полное решение")
+        tutor = app.state.mentor.tutor
+        before = tutor.state("chat")
+        assert before["stage"] == "finished"
+        program = "xs = [-13, -17, -5, -12]\nprint(max(xs))"
+        problem = "Вывести первый элемент списка." if changed else ""
+        tutor.llm = ScriptedModel(
+            tool_call("review_code", problem=problem, code=program, different_task=changed),
+            AIMessage("Попытку проверил."),
+        )
+        text = f"{problem or 'Проверишь на других числах?'}\n```python\n{program}\n```"
+        result = send(c, text, turn_id="retry")
+        assert send(c, text, turn_id="retry") == result
+        state = tutor.state("chat")
+        assert state["task"] == (problem or original) and state["submission"] == program
+        assert state["lesson"]["attempt"] == 1 and not state["hints"]
+        assert state["lesson"]["session_id"] != before["lesson"]["session_id"]
+        assert state["calls"][-1]["request"]["name"] == "review_code"
+        assert "grade" in state["calls"][-1]["result"]
+        assert [e["type"] for e in app.state.mentor.profile("me")["events"]].count("solution_received") == 1
+
+
 def test_compaction_preserves_task_and_hint_budget():
     with TestClient(app) as c:
         start(c, topic="числа")
@@ -239,6 +269,161 @@ def tool_call(name, **args):
     return AIMessage("", tool_calls=[{"id": name, "name": name, "args": args}])
 
 
+def handoff_turn(lesson, number):
+    return next(t for t in load_lesson(lesson)["turns"] if t["number"] == number)
+
+
+@pytest.mark.parametrize(("lesson", "number", "feedback"), [
+    ("S10-L2", 6, "Индекс верный. Какое значение стоит на этом месте? Его ли ты посчитал?"),
+    ("X15-L1", 2, "Да, пробелы в конце не входят в слово. Пришли свою попытку."),
+], ids=["S10-L2/6", "X15-L1/2"])
+def test_handoff_mixed_refusal_keeps_feedback_and_evidence(lesson, number, feedback, scripted_intents):
+    from code_mentor.intent import TurnIntent
+    from code_mentor.tasks import SelectedTask
+
+    before = handoff_turn(lesson, number - 1)
+    turn = handoff_turn(lesson, number)
+    text = turn["text"]
+    scripted_intents[text] = TurnIntent(**turn["classification"], solution_quote=None)
+    assessment = Assessment(**turn["grade_user_topic"])
+    with TestClient(app) as c:
+        tutor = app.state.mentor.tutor
+        tutor.flows.tasks.select_task = Mock(return_value=SelectedTask(before["reply"], "fixture"))
+        assert answer(start(c, topic="списки")) == before["reply"]
+        initial = tutor.state("chat")
+        tutor.flows.llm.assess_answer = Mock(return_value=assessment)
+        tutor.llm = ScriptedModel(
+            tool_call("grade_user_topic", topic=assessment.concept), tool_call("get_hint"), AIMessage(feedback)
+        )
+        result = send(c, text, turn_id="mixed")
+        assert send(c, text, turn_id="mixed") == result
+        state = tutor.state("chat")
+        assert state["lesson"] == initial["lesson"] and state["stage"] == initial["stage"]
+        assert result["hints_given"] == turn["hints"] == 0
+        events = app.state.mentor.profile("me")["events"]
+        assert [(e["type"], e["concept"]) for e in events] == [
+            (e["type"], e["concept"]) for e in turn["profile_events"]
+        ]
+        assert turn["reply"] == turn["hint_gate"]["refusal"]
+        assert answer(result) == feedback != turn["reply"]
+        assert state["history"][-1]["mentor"] == feedback
+        assert [x["request"]["name"] for x in state["calls"]] == turn["tools"]
+        assert len(tutor.llm.offered) == 2  # The final reply cannot select another tool.
+        context = json.loads(tutor.llm.inputs[-1][-1].content)
+        assert context["observation"] == assessment.evidence
+        assert assessment.next_question not in str(context)
+
+
+@pytest.mark.parametrize("clarifying", [True, False])
+def test_refusal_preserves_missing_rule_or_requests_an_attempt(clarifying):
+    with TestClient(app) as c:
+        initial = start(c, problem="Удвоить число", code="# NEED_INPUT\nprint(1)") if clarifying else start(c, topic="списки")
+        tutor = app.state.mentor.tutor
+        tutor.llm = ScriptedModel(tool_call("get_hint"))
+        result = send(c, "Дай подсказку")
+        if clarifying:
+            assert answer(result) == answer(initial) and "input=" in answer(result)
+        else:
+            assert "попытку" in answer(result)
+        assert not result["hints_given"] and not app.state.mentor.profile("me")["events"]
+
+
+@pytest.mark.parametrize("reject_rewrite", [True, False])
+def test_denied_hint_reviews_only_text_and_never_publishes_rejected_advice(reject_rewrite, scripted_intents, label):
+    text = "Дай подсказку без кода и решения. Что входит в сумму?"
+    restrictions = [Restriction.NO_CODE, Restriction.NO_SOLUTION]
+    scripted_intents[text] = label(Intent.REQUEST_HINT, Intent.CLARIFY_PROBLEM, restrictions=restrictions)
+    safe = "Оба числа входят в сумму. Покажешь свою попытку?"
+    model = ScriptedModel(tool_call("get_hint"), AIMessage("Вызови sum()."),
+                          AIMessage("Вызови sum()." if reject_rewrite else safe))
+    model.judge_model = Mock()
+    judge = model.judge_model.with_structured_output.return_value.invoke
+    judge.side_effect = [Disclosure(reveals_solution_or_next_step=x) for x in (True, reject_rewrite)]
+    with TestClient(app) as c:
+        start(c, topic="сложение")
+        tutor = app.state.mentor.tutor
+        tutor.llm = model
+        result = send(c, text)
+        assert ("попытку" in answer(result)) if reject_rewrite else (answer(result) == safe)
+        assert "sum()" not in str(tutor.state("chat")["history"])
+        assert not result["hints_given"] and not app.state.mentor.profile("me")["events"]
+    assert judge.call_count == 2 and len(model.offered) == 1
+    for call in judge.call_args_list:
+        payload = json.loads(call.args[0][-1][1])
+        assert payload["denied"] and payload["restrictions"] == restrictions
+
+
+@pytest.mark.parametrize("restriction", [Restriction.NO_HINTS, Restriction.VERDICT_ONLY])
+def test_conflicting_hint_request_stops_before_denial_feedback(restriction, scripted_intents, label):
+    text = "Дай подсказку, но только оценку без подсказок."
+    scripted_intents[text] = label(Intent.REQUEST_HINT, Intent.PROPOSE_IDEA, restrictions=[restriction])
+    with TestClient(app) as c:
+        start(c, topic="списки")
+        tutor = app.state.mentor.tutor
+        tutor.llm = ScriptedModel()
+        assert "Уточни" in answer(send(c, text))
+        assert not tutor.llm.inputs and not tutor.state("chat")["calls"]
+
+
+def test_analogy_and_early_solution_do_not_count_as_help(scripted_intents, label):
+    analogy = handoff_turn("X22-L1", 4)["text"]
+    solution = handoff_turn("X22-L1", 5)["text"]
+    scripted_intents[analogy] = label(Intent.CLARIFY_HINT)
+    scripted_intents[solution] = label(Intent.REQUEST_SOLUTION, quote=solution)
+    with TestClient(app) as c:
+        start(c, problem="Найди максимум", code="print(0)")
+        assert send(c, "Ещё подсказку")["hints_given"] == 2
+        assert send(c, analogy)["hints_given"] == 2
+        refused = send(c, solution)
+        assert refused["hints_given"] == 2 and "попросить ещё подсказку" in answer(refused)
+        assert send(c, "Ещё подсказку")["hints_given"] == 3
+        assert "MOCK" in answer(send(c, solution))
+        events = app.state.mentor.profile("me")["events"]
+        assert [e["type"] for e in events] == ["suspected_gap", *["hint_received"] * 3, "solution_received"]
+
+
+def test_direct_early_refusal_offers_a_next_action_without_exposing_hint_number():
+    with TestClient(app) as c:
+        start(c, problem="Вывести максимум", code="print(0)")
+        send(c, "Ещё подсказку")
+        tutor = app.state.mentor.tutor
+        tutor.llm = ScriptedModel(AIMessage("Полное решение — после третьей подсказки."))
+        result = send(c, "Покажи полное решение.")
+        assert result["hints_given"] == 2 and not tutor.state("chat")["calls"]
+        assert "попросить ещё подсказку" in answer(result)
+        assert "третьей" not in str(tutor.state("chat")["history"])
+
+
+@pytest.mark.parametrize("forced", [False, True])
+@pytest.mark.parametrize("verbatim", [False, True])
+def test_new_question_after_correct_code_keeps_quote_boundary(forced, verbatim, scripted_intents, label):
+    turn = handoff_turn("J06-L2", 9)
+    text = turn["text"]
+    scripted_intents[text] = label(Intent.REQUEST_HINT, role=CodeRole.EXAMPLE, evidence=True)
+    assessment = Assessment(**turn["grade_user_topic"])
+    if verbatim:
+        assessment.quote = "Как проверить, есть ли ключ `'Катя'`, но не получать её номер?"
+    feedback = "Какой результат должна дать проверка, если ключ есть?"
+    with TestClient(app) as c:
+        tutor = app.state.mentor.tutor
+        diagnose = tutor.flows.llm.diagnose
+        tutor.flows.llm.diagnose = lambda data: diagnose(data).model_copy(update={"issue_key": "no_issue"})
+        start(c, problem="Вывести цену груши", code="prices = {'груша': 45}\nprint(prices['груша'])")
+        before = tutor.state("chat")
+        assert before["lesson"]["current_issue"] == "no_issue"
+        tutor.flows.llm.assess_answer = Mock(return_value=assessment)
+        tutor.llm = ScriptedModel(
+            tool_call("grade_user_topic", topic="ключ"),
+            *([tool_call("get_hint")] if forced else []),
+            AIMessage(feedback),
+        )
+        result = send(c, text)
+        assert answer(result) == feedback and not result["hints_given"]
+        assert tutor.state("chat")["lesson"] == before["lesson"]
+        events = app.state.mentor.profile("me")["events"]
+        assert [e["concept"] for e in events[1:]] == ([assessment.concept] if verbatim else [])
+
+
 def test_hint_on_new_topic_cannot_give_away_the_operator_in_an_example(scripted_intents, label):
     question = "Подскажи, как проверить наличие ключа без получения значения?"
     scripted_intents[question] = label(Intent.REQUEST_HINT, Intent.ASK_CONCEPT)
@@ -258,6 +443,77 @@ def test_hint_on_new_topic_cannot_give_away_the_operator_in_an_example(scripted_
     checks = [json.loads(call.args[0][-1][1]) for call in judge.call_args_list]
     assert [check["answer"] for check in checks] == [leaked, safe]
     assert all(check["request_hint"] and check["question"] == question for check in checks)
+
+
+def test_third_hint_addresses_notation_then_records_literal_type_progress(scripted_intents, label):
+    question, difficulty, resolved = [handoff_turn("J09-L4", n) for n in (14, 15, 16)]
+    text, unsure, conclusion = [t["text"] for t in (question, difficulty, resolved)]
+    scripted_intents[text] = label(Intent.REQUEST_HINT, Intent.PROPOSE_IDEA, evidence=True)
+    scripted_intents[unsure] = label(Intent.REPORT_DIFFICULTY, evidence=True)
+    scripted_intents[conclusion] = label(Intent.ANSWER_QUESTION, evidence=True)
+    third = "Ключ ты нашёл. Выражение в скобках вычисляется, и его значение становится ключом поиска."
+    with TestClient(app) as c:
+        start(c, problem="Вывести цену груши", code="prices = {'груша': 45}\nprint(prices[0])")
+        send(c, "Ещё подсказку")
+        tutor = app.state.mentor.tutor
+        grade = tool_call("grade_user_topic", topic="ключи")
+        tutor.llm = ScriptedModel(grade, tool_call("get_hint"), grade, AIMessage("Сравни типы."),
+                                  grade, AIMessage("Типы верны. В словаре это ключ."))
+        prior = Assessment(**difficulty["grade_user_topic"])
+        assess = tutor.flows.llm.assess_answer = Mock(side_effect=[
+            Assessment(**question["grade_user_topic"]), prior,
+            Assessment(result="demonstrated", concept=prior.concept, quote=conclusion.split(".")[0],
+                       evidence="Верно различает число и строку.", next_question="Что попробуешь?"),
+        ])
+        generate = tutor.flows.llm.hint = Mock(return_value=HintOutput(hint=third))
+        review = tutor.flows.llm.review_hint = Mock(wraps=tutor.flows.llm.review_hint)
+        assert answer(send(c, text)) == third
+        assert generate.call_args.args[0]["level"] == review.call_args.args[0]["hint_level"] == 3
+        assert all(m.call_args.args[0]["hint_request"]["message"] == text for m in (generate, review))
+        assert send(c, unsure)["hints_given"] == 3
+        before = app.state.mentor.profile("me")
+        assert send(c, conclusion)["hints_given"] == 3
+        assert assess.call_args.args[0]["progress"][prior.concept]["type"] == "partial_understanding"
+        after = app.state.mentor.profile("me")
+        assert len(after["events"]) == len(before["events"]) + 1
+        entry = after["learning_progress"][prior.concept]
+        assert entry["type"] == "demonstrated_understanding" and entry["last_difficulty"] == prior.evidence
+
+
+@pytest.mark.parametrize("case,number", [("J09-L2", 5), ("S10-L1", 3), ("S13-L1", 2)])
+def test_partial_explanation_does_not_replace_code_or_claim_correction(case, number, scripted_intents, label):
+    turn = handoff_turn(case, number)
+    text = turn["text"]
+    scripted_intents[text] = label(Intent.ANSWER_QUESTION, evidence=True)
+    with TestClient(app) as c:
+        if case == "S13-L1":
+            start(c, text=handoff_turn(case, 1)["text"])
+        else:
+            start(c, problem="Вывести второй элемент", code="xs = [2, 4, 8]\nprint(xs[2])")
+        tutor = app.state.mentor.tutor
+        before = tutor.state("chat")
+        tutor.flows.llm.assess_answer = Mock(return_value=Assessment(**turn["grade_user_topic"]))
+        feedback = ("Да. А если изменить сам список через b, что увидит a?" if case == "S13-L1"
+                    else "Верно. Попробуешь теперь вывести второй элемент?")
+        tutor.llm = ScriptedModel(tool_call("grade_user_topic", topic="списки"), AIMessage(feedback))
+        assert answer(send(c, text)) == feedback
+        assert tutor.state("chat").get("lesson") == before.get("lesson")
+        assert app.state.mentor.profile("me")["events"][-1]["type"] == "demonstrated_understanding"
+
+
+@pytest.mark.parametrize("text,intent,restriction", [
+    ("Давай вместо этого обсудим словари.", Intent.ASK_CONCEPT, []),
+    ("На этом закончим.", Intent.FINISH, []),
+    ("Скажи только вердикт.", Intent.CONVERSATION, [Restriction.VERDICT_ONLY]),
+])
+def test_no_automatic_invitation_on_exit_or_verdict(text, intent, restriction, scripted_intents, label):
+    scripted_intents[text] = label(intent, restrictions=restriction)
+    with TestClient(app) as c:
+        start(c, problem="Вывести второй элемент", code="print(xs[2])")
+        tutor = app.state.mentor.tutor
+        tutor.llm = ScriptedModel(AIMessage("Хорошо."))
+        assert answer(send(c, text)) == "Хорошо."
+        assert not tutor.state("chat")["calls"]
 
 
 def test_raw_chat_distinguishes_a_quoted_example_from_a_submission_and_keeps_history(scripted_intents, label):
@@ -1117,19 +1373,47 @@ def test_review_executes_once_and_container_failure_exits_before_hint(tmp_path, 
         assert ("Ошибка выполнения" in state["lesson"]["extra_context"]) == (status == "runtime_error")
 
 
-def test_no_candidate_keeps_active_lesson_and_hint_budget(monkeypatch):
+def test_no_candidate_keeps_active_lesson_and_hint_budget(scripted_intents, label):
+    text = "Я путаюсь в индексах. Дай другую задачу."
+    scripted_intents[text] = label(Intent.REPORT_DIFFICULTY, Intent.REQUEST_TASK, evidence=True)
     with TestClient(app) as c:
         start(c, problem="Вывести 1", code="print(0)")
-        tutor = app.state.mentor.tutor
-        lesson = tutor.state("chat")["lesson"]
-
-        def unavailable(**kwargs):
-            raise ValueError("No matching task")
-
-        monkeypatch.setattr(tutor.flows.tasks, "select_task", unavailable)
-        assert "не нашлось" in answer(send(c, "Дай другую задачу"))
-        assert tutor.state("chat")["lesson"] == lesson
         assert send(c, "Дай подсказку")["hints_given"] == 2
+        tutor = app.state.mentor.tutor
+        before = tutor.state("chat")
+        tutor.flows.tasks.select_task = Mock(side_effect=ValueError("No matching task"))
+        tutor.flows.llm.assess_answer = Mock(return_value=Assessment(
+            result="partial", concept="indices", quote="путаюсь в индексах",
+            evidence="Ученик сообщает о трудности с индексами.", next_question="Что именно?"
+        ))
+        tutor.llm = ScriptedModel(tool_call("grade_user_topic", topic="индексы"),
+                                  tool_call("pick_task", topic="array"),
+                                  tool_call("pick_task", topic="array"), tool_call("get_hint"))
+        declined = send(c, text, turn_id="decline")
+        assert "не нашлось" in answer(declined) and "пример" in answer(declined)
+        assert "−6, −2 и −6" in answer(declined)
+        assert "Что ты уже умеешь" not in answer(declined)
+        assert send(c, text, turn_id="decline") == declined
+        tutor.flows.tasks.select_task.assert_called_once()
+        repeated = send(c, "Дай другую задачу попроще.")
+        assert answer(repeated) != answer(declined) and "пример" in answer(repeated)
+        after = tutor.state("chat")
+        for field in ("lesson", "task", "submission", "stage", "hints", "workflow_ids", "pending_code"):
+            assert after[field] == before[field]
+        assert [e["concept"] for e in app.state.mentor.profile("me")["events"]].count("indices") == 1
+        assert send(c, "Дай подсказку")["hints_given"] == 3
+        assert tutor.state("chat")["lesson"]["session_id"] == before["lesson"]["session_id"]
+
+
+def test_no_match_preserves_pending_program_without_statement():
+    with TestClient(app) as c:
+        start(c, code="print(1)")
+        tutor = app.state.mentor.tutor
+        tutor.flows.tasks.select_task = Mock(side_effect=ValueError("No matching task"))
+        assert "не нашлось" in answer(send(c, "Дай другую задачу"))
+        assert tutor.state("chat")["pending_code"] == "print(1)"
+        send(c, "Удвоить число")
+        assert tutor.state("chat")["submission"] == "print(1)"
 
 
 def test_pre_migration_chat_requires_fresh_session():

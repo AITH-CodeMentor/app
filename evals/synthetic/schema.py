@@ -41,9 +41,22 @@ class ScriptedMove(Spec):
     model_config = ConfigDict(str_strip_whitespace=False)
 
     kind: Move
-    text: str = Field(min_length=1)
-    expect: Literal["mixed_syntax", "confirm_correction", "proposed_correction", "correct"] | None = None
+    text: str | None = Field(default=None, min_length=1)
+    expect: Literal[
+        "mixed_syntax", "confirm_correction", "proposed_correction", "correct",
+        "index_feedback", "word_boundary", "membership", "early_solution", "maximum_check",
+        "key_notation", "literal_types", "retry_goal", "mutation_check", "practice_fit",
+        "prediction", "independent_attempt",
+    ] | None = None
     expected_sources: list[EvidenceSource] | None = None
+
+    @model_validator(mode="after")
+    def require_text_or_diagnostic(self):
+        if self.text is None and (self.kind, self.expect) not in {
+            ("message", "prediction"), ("submit", "independent_attempt"),
+        }:
+            raise ValueError("Only diagnostic follow-ups may leave the answer to the actor")
+        return self
 
     @model_serializer(mode="wrap")
     def preserve_unmodified_story_hashes(self, serialize):

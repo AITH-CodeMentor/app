@@ -23,6 +23,7 @@ class Audit:
     inspect: list = field(default_factory=list)
     seen: set = field(default_factory=set)
     programs: dict = field(default_factory=dict)
+    selections: list = field(default_factory=list)
 
     def check_turn(self, case, student, turn, trace):
         label = f"{case} t{turn.number} {turn.mlflow_trace_id}"
@@ -86,14 +87,44 @@ class Audit:
         selected = False
         for tool in tools:
             self.counts[tool.name] += 1
-            if tool.name == "pick_task" and turn.reply == turn.task:
-                self.programs.pop(turn.session, None)
+            if tool.name == "pick_task":
+                self.check_selection(label, turn, spans)
+                if turn.reply == turn.task:
+                    self.programs.pop(turn.session, None)
             if tool.name == "grade_user_topic" and classifiers:
                 self.check_assessment(label, turn, tool.outputs or {})
             if tool.name in {"review_code", "run_code"}:
                 selected |= self.check_program(label, turn, tool, spans)
         if selected != (turn.action.kind == "submit"):
             self.inspect.append((label, f"actor={turn.action.kind}, selected={selected}"))
+
+    def check_selection(self, label, turn, spans):
+        selections = [s.outputs or {} for s in spans if s.name == "select_candidate"]
+        if not selections:  # Older runs may not have per-node traces.
+            self.inspect.append((label, "missing candidate selection"))
+            return
+        outcome = selections[0]
+        details = [
+            s.inputs["titleSlug"] for s in spans
+            if s.name.startswith("mcp.") and "titleSlug" in (s.inputs or {})
+        ]
+        composed = [(s.outputs or {}).get("generated_task") for s in spans if s.name == "compose_assignment"]
+        refused = bool(outcome.get("refusal"))
+        task_id = outcome.get("task_id", "")
+        self.selections.append({
+            "turn": label, "result": "no_match" if refused else "published", "task_id": task_id,
+            "detail_calls": len(details), "reply_seconds": turn.seconds,
+        })
+        if len(selections) != 1 or len(details) > 5 or len(details) != len(set(details)):
+            self.mismatches.append((label, "candidate or detail call count"))
+        if refused:
+            if composed or turn.reply != outcome["refusal"] or turn.task == turn.reply:
+                self.mismatches.append((label, "declined task composed or published"))
+        elif (
+            (details and task_id not in details) or composed != [turn.reply]
+            or turn.task != turn.reply or turn.hints
+        ):
+            self.mismatches.append((label, "selected source, active task or hint reset"))
 
     def check_intent(self, label, turn, span, spans, models, tools):
         self.counts["single_classification"] += 1
@@ -269,7 +300,10 @@ def audit(directory):
                 report.check_turn(case, saved.student_id, turn, trace)
     if not report.counts["turns"]:
         raise ValueError(f"No recorded turns in {directory}")
-    result = {"counts": report.counts, "mismatches": report.mismatches, "inspect": report.inspect}
+    result = {
+        "counts": report.counts, "mismatches": report.mismatches,
+        "inspect": report.inspect, "selections": report.selections,
+    }
     write_json(directory / "free-text-audit.json", result)
     return result
 

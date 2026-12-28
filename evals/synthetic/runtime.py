@@ -24,6 +24,24 @@ def validation_message(exc: ValidationError):
 
 
 def structured(model, output, instruction, data):
+    """Retry only the interrupted evaluation request, never a completed chat turn."""
+    try:
+        from openai import APIError, APIStatusError
+    except ImportError:
+        return _structured(model, output, instruction, data)
+
+    for attempt in range(3):
+        try:
+            return _structured(model, output, instruction, data)
+        except APIStatusError:
+            raise
+        except APIError:
+            if attempt == 2:
+                raise
+            print(f"Retrying interrupted {output.__name__} response ({attempt + 1}/2)", flush=True)
+
+
+def _structured(model, output, instruction, data):
     client = model.with_structured_output(output, method="json_schema")
     for attempt in range(3):
         try:

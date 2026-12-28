@@ -12,8 +12,13 @@ from langgraph.graph import END, START, StateGraph
 from .graph import bind_steps, revision_context
 from .rules import MAX_HINTS, merge_fields, syntax_correction, syntax_observation
 from .state import MentorState
-from .tasks import MCPLeetCodeTaskProvider, SelectedTask, UnconfiguredLeetCodeTaskProvider
+from .tasks import MCPLeetCodeTaskProvider, NoMatchingTask, SelectedTask, UnconfiguredLeetCodeTaskProvider
 from .tracing import subflow_config
+
+
+EARLY_SOLUTION = (
+    "Пока рано показывать решение. Можешь попросить ещё подсказку или прислать исправленную программу."
+)
 
 
 class ProfileQuery(TypedDict, total=False):
@@ -41,6 +46,81 @@ class TaskSelection(MentorState, total=False):
     previous_task: str
     previous_id: str
     refusal: str
+
+
+def _discussion_examples(topic: str, terms: set[str]) -> tuple[str, ...]:
+    """Move from a prediction to the student's own attempt on repeated searches."""
+    if topic == "array":
+        if "sum" in terms:
+            return (
+                "Возьмём для примера 2, 3 и 2. Какую сумму получим, если сложим все три числа, включая повторы?",
+                "Попробуешь записать в Python, как получить одну общую сумму для списка [2, 3, 2]? "
+                "Пришли свою попытку, даже если она не закончена.",
+                "Разберём запись суммы для [2, 3, 2]. Что уже получается написать, а на каком месте нужна помощь?",
+            )
+        if terms & {"maximum", "max", "largest"}:
+            return (
+                "Для примера возьмём числа −6, −2 и −6. Какой максимум ожидаешь и почему?",
+                "Попробуешь найти максимум списка [-3, -5, -7] в Python и прислать свою попытку?",
+                "Как проверишь свой код поиска максимума на [-8, -4, -1]? Что ожидаешь увидеть?",
+            )
+        if terms & {"index", "position", "ordinal", "nth"}:
+            return (
+                "Для примера возьмём список [6, 2, 9]. Нужен второй элемент. Какой у него индекс и какое значение?",
+                "Как запишешь в Python обращение по индексу к третьему элементу [6, 2, 9]? Какое значение ожидаешь?",
+                "Пришлёшь свою попытку получить значение первого элемента [6, 2, 9] по индексу?",
+            )
+        if terms & {"traverse", "traversal", "iterate", "loop"}:
+            return (
+                "Попробуешь записать в Python только проход по списку [2, 3, 2]? Пришли даже неполный код.",
+                "Какая часть обхода списка [2, 3, 2] пока вызывает вопрос? Можешь показать начало программы.",
+            )
+        return (
+            "Для примера возьмём числа −6, −2 и −6. Какое действие со списком хочешь проверить?",
+            "Можешь показать на примере списка [6, 2, 9], что уже получается записать в Python?",
+        )
+    if topic == "hash-table":
+        if terms & {"missing", "absent", "membership"}:
+            return (
+                "В словаре {1: 20} нет ключа 2. Что хочешь получить при проверке наличия этого ключа?",
+                "Как различишь ключ 1 со значением 0 и отсутствующий ключ 2 в словаре {1: 0}?",
+                "Пришлёшь свою попытку проверить, есть ли ключ 2 в словаре {1: 20}?",
+            )
+        if terms & {"frequency", "frequencies", "count"}:
+            return (
+                "Для примера возьмём [2, 3, 2]. Какие пары ключей и значений ожидаешь в словаре частот?",
+                "Попробуешь записать в Python, как получить словарь частот для [2, 3, 2]? Пришли свою попытку.",
+                "Что вызывает вопрос при записи частот для [2, 3, 2]? Можно прислать даже незаконченный код.",
+            )
+        if terms & {"key", "keys", "lookup", "index"}:
+            return (
+                "Разберём пример: список [30, 40] и словарь {1: 30, 0: 50}. "
+                "Что получишь по индексу 0 в списке и по ключу 0 в словаре?",
+                "Как обратишься по индексу 1 в списке [12, 18] и по ключу 1 в словаре {1: 25, 0: 18} в Python?",
+                "Пришлёшь свою попытку получить значения по ключу 0 в {1: 26, 0: 35} и индексу 0 в [17, 26]?",
+            )
+    return ()
+
+
+def _no_match(s: TaskSelection) -> str:
+    """Offer a discussion, never a substitute assignment or an inferred student answer."""
+    prefix = "В подборке не нашлось подходящей задачи. "
+    if not s.get("previous_task") and not s["profile"].get("learning_progress"):
+        return prefix + "Что ты уже умеешь делать самостоятельно и что хочешь изменить в сложности?"
+
+    terms = set(s.get("keyword", "").casefold().replace("-", " ").split())
+    recent = {turn.get("mentor", "") for turn in s.get("recent", [])[-2:]}
+    examples = _discussion_examples(s["task_concept"], terms)
+    if examples:
+        # Once the example has been offered, don't go back to oral arithmetic.
+        if any(prefix + example in recent for example in examples):
+            examples = examples[1:]
+        for example in examples:
+            if prefix + example not in recent:
+                return prefix + example
+    if any(reply.startswith(prefix) for reply in recent):
+        return prefix + "Можешь прислать начало своей программы и отметить, на какой строке возник вопрос?"
+    return prefix + "Какое действие хочешь потренировать и что в нём пока вызывает вопросы?"
 
 
 class Review(MentorState, total=False):
@@ -169,7 +249,7 @@ def _help(steps, load_profile, assess_attempt, *, solution):
                 return {"refusal": s["missing_question"]}
             return {"refusal": "Сначала пришли свою попытку решения задачи."}
         if solution and s["hints_given"] < MAX_HINTS:
-            return {"refusal": "Сначала попробуем разобраться с помощью подсказок."}
+            return {"refusal": EARLY_SOLUTION}
         if not solution and s["hints_given"] >= MAX_HINTS:
             return {"refusal": "Можем обсудить подсказки или перейти к полному разбору."}
         return {}
@@ -370,32 +450,42 @@ class Subflows:
         return graph.compile(checkpointer=False)
 
     def select_candidate(self, s: TaskSelection):
-        def rank(ids):
-            available = [slug for slug in ids if slug != s["previous_id"]]
+        # A new chat has no active statement. Preserve the order of demonstrated
+        # work; the aggregated progress map has no notion of the latest program.
+        programs = [
+            event["payload"]["observation"] for event in s["profile"].get("events", [])
+            if event["payload"].get("source") == "review_code"
+            and event["payload"].get("grade") == "correct" and event["payload"].get("observation")
+        ]
+
+        def rank(candidates):
+            available = [slug for slug in candidates if slug != s["previous_id"]]
             if not available:
                 return []
             data = {
                 "choices": available,
                 "topic": s["task_concept"],
+                "keyword": s.get("keyword", ""),
                 "request": s["request"],
                 "recent": s["recent"],
-                "previous": s["previous_task"][:1500],
+                "previous": s["previous_task"],
+                "recent_correct_programs": programs[-3:],
                 "observations": s["profile"]["llm_analysis"].get("recommended_focus", []),
+                "progress": s["profile"].get("learning_progress", {}),
             }
+            if isinstance(candidates, dict):
+                data["statements"] = {key: candidates[key] for key in available}
             return [slug for slug in self.llm.rank_tasks(data).task_ids if slug in available]
 
         try:
             options = {}
             if isinstance(self.tasks, MCPLeetCodeTaskProvider):
-                options = {"rank": rank, "keyword": s.get("keyword", "")}
+                options = {"rank": rank, "keyword": s.get("keyword", ""), "verify": rank}
             task = self.tasks.select_task(concept=s["task_concept"], profile=s["profile"], **options)
-        except ValueError:
-            return {
-                "refusal": (
-                    "Подходящей задачи не нашлось. Можем разобрать один маленький пример по этой теме "
-                    "вместе. Что ты уже умеешь делать самостоятельно?"
-                )
-            }
+        except ValueError as exc:
+            if isinstance(self.tasks, MCPLeetCodeTaskProvider) and not isinstance(exc, NoMatchingTask):
+                raise RuntimeError("Не удалось проверить ответ при подборе задачи.") from exc
+            return {"refusal": _no_match(s)}
         if not task.problem.strip():
             return {"refusal": "Не получил условие задачи. Попробуем другую тему?"}
         return {"selected": task, "task_id": task.task_id}
@@ -430,8 +520,13 @@ class Subflows:
                 previous_id=lesson.get("task_id", ""),
             )
         elif name == "review_code":
+            # A full solution ends the attempt. A new program for the same
+            # exercise can still refer to its statement without repeating it.
+            statement = data.get("problem") or args["problem"]
+            if not statement and not different_task:
+                statement = lesson.get("problem", "")
             data.update(
-                problem=data.get("problem") or args["problem"],
+                problem=statement,
                 incoming_code=s["code"] or s.get("pending_code", ""),
                 message=s["text"],
                 student_message="\n\n".join(filter(None, (s["problem"], s["text"]))),
@@ -455,6 +550,8 @@ class Subflows:
                 }
         result = self.invoke(name, data)
         if result.get("refusal"):
+            if name in {"get_hint", "get_solution"}:
+                return {"refusal": result["refusal"]}
             updates = {"published": result["refusal"]}
             if name == "review_code" and not data["problem"] and data["incoming_code"]:
                 updates["pending_code"] = data["incoming_code"]

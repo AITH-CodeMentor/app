@@ -90,6 +90,14 @@ class _StatementParser(HTMLParser):
         self.parts.append(data)
 
 
+def statement_text(content: str) -> str:
+    parser = _StatementParser()
+    parser.feed(content)
+    parser.close()
+    text = "".join(parser.parts).replace("\xa0", " ").strip()
+    return re.sub(r"\n(?:[ \t]*\n)+", "\n\n", text) if len(text) <= MAX_PROBLEM_LENGTH else ""
+
+
 def statement(data: dict, slug: str) -> str:
     problem = data.get("problem")
     if not isinstance(problem, dict) or problem.get("isPaidOnly") or problem.get("paidOnly"):
@@ -99,12 +107,9 @@ def statement(data: dict, slug: str) -> str:
     content = problem.get("content")
     if not isinstance(content, str) or not content.strip():
         return ""
-    parser = _StatementParser()
-    parser.feed(content)
-    parser.close()
-    text = "".join(parser.parts).replace("\xa0", " ").strip()
+    text = statement_text(content)
     if not text:
         return ""
     title = problem.get("title") or slug
-    text = f"{title}\n\n" + re.sub(r"\n(?:[ \t]*\n)+", "\n\n", text)
+    text = f"{title}\n\n{text}"
     return text if len(text) <= MAX_PROBLEM_LENGTH else ""
